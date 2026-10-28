@@ -1,0 +1,4 @@
+torch>=2.2,<3
+huggingface_hub>=0.34,<1
+safetensors>=0.4,<1
+regex>=2024.0
