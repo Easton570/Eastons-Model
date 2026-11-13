@@ -118,7 +118,8 @@ def main():
     )
     left = torch.load(baseline_path, map_location="cpu", weights_only=True)
     right = torch.load(resumed_path, map_location="cpu", weights_only=True)
-    compared = ["model", "optimizer", "step", "batch_rng_state", "torch_rng_state", "training", "tokenizer_fingerprint"]
+    compared = ["model", "optimizer", "optimizer_name", "step", "batch_rng_state", "torch_rng_state", "training", "tokenizer_fingerprint"]
+    assert left["optimizer_name"] == right["optimizer_name"] == "AdamW"
     for key in compared:
         assert_equal(left[key], right[key], key)
     print("Check 4/4: load the resumed checkpoint and generate four tokens greedily.", flush=True)

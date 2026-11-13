@@ -5,18 +5,18 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     <meta name="color-scheme" content="light">
     <meta name="theme-color" content="#f7f7f4">
-    <meta name="description" content="Chat with the GPT-2 model you built from scratch.">
-    <title>GPT-2 · Chat</title>
-    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Crect width='48' height='48' rx='14' fill='%233d5c4c'/%3E%3Ctext x='24' y='34' text-anchor='middle' font-family='Georgia' font-size='34' fill='%23fff'%3Eg%3C/text%3E%3C/svg%3E">
+    <meta name="description" content="Chat with Easton, your local AI assistant.">
+    <title>Easton · Chat</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Crect width='48' height='48' rx='14' fill='%233d5c4c'/%3E%3Ctext x='24' y='34' text-anchor='middle' font-family='Georgia' font-size='34' fill='%23fff'%3Ee%3C/text%3E%3C/svg%3E">
     <link rel="stylesheet" href="/static/styles.css">
     <script src="/static/app.js" defer></script>
   </head>
   <body>
     <div class="app">
       <header class="topbar">
-        <div class="brand" aria-label="GPT-2 chat">
-          <span class="brand-mark" aria-hidden="true">g<span>2</span></span>
-          <span class="brand-name">GPT-2</span>
+        <div id="brand" class="brand" aria-label="Easton chat">
+          <span id="brand-mark" class="brand-mark" aria-hidden="true">e</span>
+          <span id="brand-name" class="brand-name">Easton</span>
           <span class="brand-divider" aria-hidden="true"></span>
           <span class="brand-caption">Chat</span>
         </div>
@@ -37,19 +37,19 @@
           <div id="welcome" class="welcome">
             <div class="welcome-mark" aria-hidden="true"><svg width="29" height="29" viewBox="0 0 32 32" fill="none"><path d="M7 7.5h18v13H14l-7 5v-18Z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="M12 13h8M12 17h5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></div>
             <p class="eyebrow">A SMALL MODEL, A REAL CONVERSATION</p>
-            <h1>Chat with your GPT-2</h1>
-            <p class="welcome-description">Start a conversation and see what your model has to say.</p>
+            <h1 id="welcome-title">Chat with Easton</h1>
+            <p class="welcome-description">Start a conversation with Easton.</p>
             <div class="suggestions" aria-label="Try a message">
-              <button class="suggestion" type="button" data-prompt="Hello! Tell me a little about yourself.">
+              <button class="suggestion" type="button" data-prompt="Hello, Easton! Tell me a little about yourself.">
                 <span class="suggestion-title">Say hello <span aria-hidden="true">↗</span></span>
-                <span class="suggestion-text">Hello! Tell me a little about yourself.</span>
+                <span class="suggestion-text">Hello, Easton! Tell me a little about yourself.</span>
               </button>
               <button class="suggestion" type="button" data-prompt="Tell me a short story about a curious robot.">
                 <span class="suggestion-title">Tell me a story <span aria-hidden="true">↗</span></span>
                 <span class="suggestion-text">Tell me a short story about a curious robot.</span>
               </button>
             </div>
-            <p class="model-note">GPT-2 works best in English. Replies may repeat or drift off topic.</p>
+            <p id="model-note" class="model-note">Your model runs locally. Start a new chat when you change topics.</p>
           </div>
           <div id="messages" class="messages" role="log" aria-live="polite" aria-relevant="additions text" aria-label="Chat history"></div>
         </section>
@@ -69,7 +69,7 @@
           </form>
           <div class="composer-footnote">
             <span id="input-hint">Enter to send <span class="footnote-separator">·</span> Shift + Enter for a new line</span>
-            <span>Powered by GPT-2 <span class="footnote-local-dot" aria-hidden="true"></span></span>
+            <span><span id="powered-by">Powered by Easton</span> <span class="footnote-local-dot" aria-hidden="true"></span></span>
           </div>
         </div>
       </main>
@@ -81,6 +81,6 @@
         <div class="message-body"></div>
       </article>
     </template>
-    <noscript><p class="noscript-note">Enable JavaScript in your browser to connect to the GPT-2 server.</p></noscript>
+    <noscript><p class="noscript-note">Enable JavaScript in your browser to connect to the Easton chat server.</p></noscript>
   </body>
 </html>

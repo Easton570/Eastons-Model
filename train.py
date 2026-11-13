@@ -47,6 +47,11 @@ def next_token_loss(model, x, y):
 
 
 def learning_rate(step, total_steps, warmup_steps, peak):
+    """LR for a zero-based update: linear warmup, then cosine to 10% of peak.
+
+    This is computed from the saved step and training settings, so exact resume
+    does not require a separate stateful scheduler or Transformers dependency.
+    """
     if warmup_steps and step < warmup_steps:
         return peak * (step + 1) / warmup_steps
     progress = (step - warmup_steps) / max(1, total_steps - warmup_steps - 1)
@@ -72,7 +77,7 @@ def save_checkpoint(path, model, optimizer, step, rng, args, data_hash):
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_suffix(path.suffix + ".tmp")
     torch.save(checkpoint_dict(
-        model, optimizer=optimizer.state_dict(), step=step,
+        model, optimizer=optimizer.state_dict(), optimizer_name=type(optimizer).__name__, step=step,
         batch_rng_state=rng.get_state(), torch_rng_state=torch.get_rng_state(),
         cuda_rng_states=torch.cuda.get_rng_state_all() if torch.cuda.is_available() else [],
         mps_rng_state=torch.mps.get_rng_state() if next(model.parameters()).device.type == "mps" else None,
@@ -98,9 +103,12 @@ def main():
     parser.add_argument("--steps", type=int, default=100)
     parser.add_argument("--block-size", type=int, default=128)
     parser.add_argument("--batch-size", type=int, default=2)
-    parser.add_argument("--learning-rate", type=float, default=5e-5)
-    parser.add_argument("--weight-decay", type=float, default=.1)
-    parser.add_argument("--warmup-steps", type=int, default=10)
+    parser.add_argument("--learning-rate", type=float, default=5e-5,
+                        help="Peak AdamW learning rate for the warmup/cosine schedule (default: 5e-5)")
+    parser.add_argument("--weight-decay", type=float, default=.1,
+                        help="Decoupled AdamW decay on matrix weights; no bias/LayerNorm decay (default: 0.1)")
+    parser.add_argument("--warmup-steps", type=int, default=10,
+                        help="Linear warmup updates before cosine decay to 10%% of peak (default: 10)")
     parser.add_argument("--grad-clip", type=float, default=1.)
     parser.add_argument("--val-fraction", type=float, default=.1)
     parser.add_argument("--eval-every", type=int, default=10)
@@ -142,15 +150,19 @@ def main():
     if model.config.vocab_size != tokenizer.vocab_size:
         parser.error("Model vocabulary does not match the tokenizer")
     model.to(device).train()
-    # named_parameters deduplicates tied weights; decay matrices but not LayerNorm or bias.
+    # parameters() deduplicates tied weights; decay matrices but not LayerNorm or bias.
     params = [p for p in model.parameters() if p.requires_grad]
     optimizer = torch.optim.AdamW([
         {"params": [p for p in params if p.dim() >= 2], "weight_decay": args.weight_decay},
         {"params": [p for p in params if p.dim() < 2], "weight_decay": 0.},
-    ], lr=args.learning_rate)
+    ], lr=args.learning_rate, betas=(0.9, 0.999), eps=1e-8)
     rng = torch.Generator().manual_seed(args.seed)
     start = 0
     if args.resume:
+        # Original checkpoints predate optimizer_name and used this same AdamW layout.
+        if state.get("optimizer_name") not in (None, "AdamW"):
+            parser.error("Resume requires an AdamW checkpoint. Use --checkpoint to load weights "
+                         "from an Adam checkpoint with a fresh AdamW optimizer and schedule.")
         saved = state["training"]
         expected = {"total_steps": args.steps, "warmup_steps": args.warmup_steps,
                     "learning_rate": args.learning_rate, "block_size": args.block_size,

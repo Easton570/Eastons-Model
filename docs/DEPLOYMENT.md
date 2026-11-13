@@ -1,33 +1,20 @@
-# Deployment
+# Easton Deployment
 
-The application is distributed as public source code. No paid hosting account is required to clone it, run it locally, or build its Docker image.
+The current inference backend runs on Apple Silicon with macOS 15 or newer. It uses MLX and cannot run in a standard Linux Docker container or on GitHub Pages. Repository hosting distributes code and weights; the local Mac performs inference.
 
-## Local Docker
+Follow the root README to install the separate MLX environment, download the GitHub release weights, and launch `start-easton.command`. Open http://127.0.0.1:8000. `start-web.command` is an alias for the same default Easton launcher. Stop the recorded server with `stop-easton.command`.
 
-```bash
-docker build -t gpt2-from-scratch .
-docker run --rm -p 127.0.0.1:7860:7860 gpt2-from-scratch
-```
+Startup uses local files only. The launch script prevents a second model load when the port is already occupied. Use one worker without reload mode on an 8GB Mac.
 
-The image installs CPU PyTorch, downloads the official pinned checkpoint, validates its SHA-256, and runs the FastAPI application offline on container port 7860 as an unprivileged user. Startup loads the model once. The health check calls `/api/health`.
-
-The image needs network access while building, but not for inference after startup. Allow several GB of build storage and at least 2 GB of runtime RAM; 4 GB provides headroom. Exact memory and latency depend on request length and platform.
-
-## An existing server
-
-Copy or clone the repository onto a Linux host that supports Docker, build the image, and run:
+Optional settings:
 
 ```bash
-docker run -d --name gpt2-chat --restart unless-stopped \
-  -p 127.0.0.1:7860:7860 gpt2-from-scratch
+PORT=8001 ./start-easton.command
+QWEN_CONTEXT_LENGTH=4096 ./start-easton.command
+QWEN_KEEP_RESIDENT=0 ./start-easton.command
+QWEN_MODEL_PATH=/absolute/path/to/model ./start-easton.command
 ```
 
-Point the host's HTTPS reverse proxy to `127.0.0.1:7860`. Set a response timeout long enough for CPU generation. If the platform routes directly to containers, configure its public service port as 7860 and use `/api/health` as the readiness path.
+Keep the initial 2,048-token context on an 8GB Mac until longer histories have been measured. File storage and iCloud capacity do not increase unified memory. The model files must be available locally during inference.
 
-For a public installation, use host-level request size limits and rate limits appropriate to its capacity. The app rejects overlapping generation requests with HTTP 429, but does not provide user accounts or a durable job queue. It is intended as an educational demo.
-
-## Why GitHub Pages cannot run the chat
-
-GitHub Pages hosts static files. This project requires a running Python process and enough RAM for PyTorch plus the model. Uploading only `web/` to Pages would leave `/api/chat` without a backend.
-
-The repository includes the complete backend and container configuration for a host of your choice. No live cloud inference deployment or paid subscription is implied by publishing this source.
+The `legacy/Dockerfile.gpt2` file is preserved historical material. It is not a supported Easton image and its old checkpoint assumptions do not describe the modern experimental GPT branch.

@@ -4,7 +4,7 @@ import pytest
 import torch
 from transformers import GPT2Config as HFConfig, GPT2LMHeadModel
 
-from gpt2.model import GPT, GPTConfig
+from legacy.gpt2_model import GPT, GPTConfig
 from gpt2.pretrained import load_gpt2_weights
 
 
@@ -114,3 +114,19 @@ def test_raw_official_name_shape_mismatch_rejects_before_mutation(reference):
         load_gpt2_weights(model, state)
     for key, tensor in model.state_dict().items():
         torch.testing.assert_close(tensor, before[key], atol=0, rtol=0)
+
+
+@pytest.mark.parametrize("raw_names", [False, True])
+def test_experimental_architecture_rejects_gpt2_weights_without_mutation(reference, raw_names):
+    from gpt2.model import GPT as ExperimentalGPT, GPTConfig as ExperimentalConfig
+
+    model = ExperimentalGPT(ExperimentalConfig(
+        vocab_size=71, d_model=24, n_heads=4, n_layers=2, max_seq_len=16,
+        embd_dropout=0.0, attn_dropout=0.0, resid_dropout=0.0,
+    ))
+    before = {name: value.clone() for name, value in model.state_dict().items()}
+    state = reference.transformer.state_dict() if raw_names else reference.state_dict()
+    with pytest.raises(ValueError, match="Model parameter structure mismatch"):
+        load_gpt2_weights(model, state)
+    for name, value in model.state_dict().items():
+        torch.testing.assert_close(value, before[name], atol=0, rtol=0)

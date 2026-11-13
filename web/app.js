@@ -1,6 +1,65 @@
 "use strict";
 
-(() => {
+function validateChatResult(result) {
+  if (!result || typeof result.reply !== "string" || !Array.isArray(result.history)
+      || !result.history.every((turn) => turn && typeof turn.user === "string" && typeof turn.assistant === "string")) {
+    throw new Error("The server returned an unexpected response. Please try again.");
+  }
+  return result;
+}
+
+async function readChatStream(response, onDelta) {
+  if (!response.body) throw new Error("The server returned an empty stream. Please try again.");
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder("utf-8", { fatal: true });
+  let buffer = "";
+  let result = null;
+
+  function consume(line) {
+    if (!line.trim()) return;
+    let event;
+    try { event = JSON.parse(line); } catch {
+      throw new Error("The reply stream was interrupted. Please try again.");
+    }
+    if (event && event.type === "delta" && typeof event.text === "string") {
+      onDelta(event.text);
+    } else if (event && event.type === "done") {
+      result = validateChatResult(event);
+    } else if (event && event.type === "error") {
+      throw new Error(typeof event.detail === "string" ? event.detail : "Generation failed. Please try again.");
+    } else {
+      throw new Error("The server returned an unexpected stream event. Please try again.");
+    }
+  }
+
+  try {
+    while (!result) {
+      const { value, done } = await reader.read();
+      buffer += done ? decoder.decode() : decoder.decode(value, { stream: true });
+      let newline;
+      while (!result && (newline = buffer.indexOf("\n")) !== -1) {
+        consume(buffer.slice(0, newline));
+        buffer = buffer.slice(newline + 1);
+      }
+      if (done) {
+        if (!result && buffer.trim()) consume(buffer);
+        if (!result) throw new Error("The connection ended before the reply finished. Please try again.");
+        break;
+      }
+    }
+    return result;
+  } finally {
+    try { await reader.cancel(); } catch { /* The network may already be closed. */ }
+    reader.releaseLock();
+  }
+}
+
+// The protocol reader can be tested in Node without a browser or model weights.
+if (typeof module !== "undefined" && module.exports) {
+  module.exports = { readChatStream, validateChatResult };
+}
+
+if (typeof document !== "undefined") (() => {
   const form = document.getElementById("chat-form");
   const input = document.getElementById("message");
   const sendButton = document.getElementById("send");
@@ -24,6 +83,31 @@
   let healthPending = false;
   let composing = false;
   let failedTurn = null;
+  let modelName = "Easton";
+  let streaming = false;
+  let generationSettings = { temperature: 0.8, top_k: 50, max_new_tokens: 64, do_sample: true };
+
+  function updateModel(result) {
+    modelName = typeof result.model === "string" ? result.model : "Easton";
+    streaming = result.streaming === true;
+    const label = modelName;
+    document.title = `${label} · Chat`;
+    document.getElementById("brand").setAttribute("aria-label", `${modelName} chat`);
+    document.getElementById("brand-name").textContent = label;
+    document.getElementById("brand-mark").textContent = modelName.charAt(0).toLowerCase();
+    document.getElementById("welcome-title").textContent = `Chat with ${label}`;
+    document.getElementById("powered-by").textContent = `Powered by ${label}`;
+    document.getElementById("model-note").textContent = result.backend === "mlx"
+      ? "Chat in English or Chinese. Earlier turns may be shortened to fit the context."
+      : "GPT-2 works best in English. Replies may repeat or drift off topic.";
+    const defaults = result.defaults || {};
+    generationSettings = {
+      temperature: defaults.temperature ?? 0.8,
+      top_k: defaults.top_k ?? 50,
+      max_new_tokens: defaults.max_new_tokens ?? 64,
+      do_sample: defaults.do_sample ?? true,
+    };
+  }
 
   function updateSendButton() {
     sendButton.disabled = busy || !serviceReady || !input.value.trim();
@@ -54,6 +138,7 @@
       const response = await fetch("/api/health", { signal: controller.signal, cache: "no-store" });
       const result = await response.json();
       if (!response.ok || result.status !== "ready") throw new Error("not-ready");
+      updateModel(result);
       setConnection("ready");
     } catch {
       setConnection("offline");
@@ -71,7 +156,7 @@
     retryButton.disabled = value;
     suggestionButtons.forEach((button) => { button.disabled = value; });
     sendButton.classList.toggle("is-busy", value);
-    sendButton.setAttribute("aria-label", value ? "GPT-2 is generating a reply" : "Send a message");
+    sendButton.setAttribute("aria-label", value ? `${modelName} is generating a reply` : "Send a message");
     form.setAttribute("aria-busy", String(value));
     updateSendButton();
   }
@@ -83,7 +168,7 @@
   function appendMessage(role, text = "") {
     const node = template.content.firstElementChild.cloneNode(true);
     node.classList.add(role === "user" ? "is-user" : "is-assistant");
-    node.querySelector(".message-speaker").textContent = role === "user" ? "You" : "GPT-2";
+    node.querySelector(".message-speaker").textContent = role === "user" ? "You" : modelName;
     node.querySelector(".message-body").textContent = text;
     messages.appendChild(node);
     welcome.hidden = true;
@@ -97,7 +182,7 @@
     node.classList.add("is-pending");
     const body = node.querySelector(".message-body");
     body.setAttribute("role", "status");
-    body.setAttribute("aria-label", "GPT-2 is generating a reply");
+    body.setAttribute("aria-label", `${modelName} is generating a reply`);
     for (let i = 0; i < 3; i += 1) {
       const dot = document.createElement("span");
       dot.className = "thinking-dot";
@@ -109,6 +194,7 @@
   }
 
   function serverError(response) {
+    if (response.status === 400) return "This message does not fit the model context. Shorten it and try again.";
     if (response.status === 413) return "This message is too long. Shorten it and try again.";
     if (response.status === 422) return "The message or generation settings are invalid. Please check and try again.";
     if (response.status === 429) return "The model is handling another message. Please try again shortly.";
@@ -139,18 +225,30 @@
     resizeInput();
     setBusy(true);
     const pendingNode = appendPending();
+    const useStreaming = streaming;
 
     try {
-      const response = await fetch("/api/chat", {
+      const response = await fetch(useStreaming ? "/api/chat/stream" : "/api/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ message, history, temperature: 0.8, top_k: 50, max_new_tokens: 64, do_sample: true }),
+        body: JSON.stringify({ message, history, ...generationSettings }),
       });
-      let result;
-      try { result = await response.json(); } catch { result = {}; }
       if (!response.ok) throw new Error(serverError(response));
-      if (typeof result.reply !== "string" || !Array.isArray(result.history)) {
-        throw new Error("The server returned an unexpected response. Please try again.");
+      let result;
+      if (useStreaming) {
+        let partialReply = "";
+        result = await readChatStream(response, (delta) => {
+          partialReply += delta;
+          pendingNode.classList.remove("is-pending");
+          const body = pendingNode.querySelector(".message-body");
+          body.removeAttribute("role");
+          body.removeAttribute("aria-label");
+          body.textContent = partialReply;
+          scrollToLatest();
+        });
+      } else {
+        try { result = await response.json(); } catch { result = null; }
+        validateChatResult(result);
       }
 
       history = result.history;

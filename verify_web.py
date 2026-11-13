@@ -45,11 +45,11 @@ def main():
         "status": "PASS", "url": args.url, "health": health.json(),
         "static_files": static_files, "real_model_http_turns": turns,
         "empty_message_status": invalid.status_code, "model_assets_not_served": True,
-        "note": "HTTP 200 verifies model, API, and frontend integration; it does not measure GPT-2 reply quality.",
+        "note": "HTTP 200 verifies model, API, and frontend integration; it does not measure answer accuracy.",
     }
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    print(f"PASS: {health.json()['parameters']:,} parameters, static files and two actual HTTP chat turns.")
+    print(f"PASS: {health.json()['model']}, static files and two actual HTTP chat turns.")
     print(f"Report: {args.output}")
 
 

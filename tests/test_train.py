@@ -1,5 +1,7 @@
 """Test data splits, single target shifting, independent evaluation RNG, and checkpoints."""
 
+import shutil
+import sys
 from types import SimpleNamespace
 
 import pytest
@@ -88,14 +90,24 @@ def test_warmup_and_cosine_schedule_boundaries():
     assert train.learning_rate(9, 10, 10, peak) == pytest.approx(peak)
 
 
+def test_requested_100_step_warmup_and_2000_step_schedule():
+    peak = 5e-5
+    rates = [train.learning_rate(step, 2000, 100, peak) for step in range(2000)]
+    assert rates[0] == pytest.approx(peak / 100)
+    assert rates[99] == rates[100] == pytest.approx(peak)
+    assert rates[-1] == pytest.approx(peak * .1)
+    assert all(left <= right for left, right in zip(rates[:99], rates[1:100]))
+    assert all(left >= right for left, right in zip(rates[100:-1], rates[101:]))
+
+
 def test_checkpoint_roundtrip_preserves_logits_weights_optimizer_and_rng(tmp_path):
     model = training_model()
-    optimizer = torch.optim.AdamW(model.parameters(), lr=1e-3)
+    optimizer = torch.optim.AdamW(model.parameters(), lr=5e-5, weight_decay=.1)
     x, y = torch.tensor([[1, 2, 3]]), torch.tensor([[2, 3, 4]])
     train.next_token_loss(model, x, y).backward()
     optimizer.step()
     rng = torch.Generator().manual_seed(27)
-    args = SimpleNamespace(steps=10, warmup_steps=2, learning_rate=1e-3,
+    args = SimpleNamespace(steps=10, warmup_steps=2, learning_rate=5e-5,
                            block_size=4, batch_size=2, val_fraction=.1,
                            weight_decay=.1, grad_clip=1., model='official-gpt2',
                            tokenizer_fingerprint='test-tokenizer-sha256')
@@ -106,6 +118,7 @@ def test_checkpoint_roundtrip_preserves_logits_weights_optimizer_and_rng(tmp_pat
     restored = GPT(GPTConfig(**state['config']))
     restored.load_state_dict(state['model'], strict=True)
     assert state['step'] == 1
+    assert state['optimizer_name'] == 'AdamW'
     assert state['training']['data_sha256'] == 'test-sha256'
     assert state['tokenizer_fingerprint'] == 'test-tokenizer-sha256'
     assert state['optimizer']['state']
@@ -157,3 +170,149 @@ def test_tokenizer_fingerprint_detects_merge_order():
                            bpe_ranks={('a', 'b'): 0, ('b', 'c'): 1})
     assert tokenizer_fingerprint(first) == tokenizer_fingerprint(same)
     assert tokenizer_fingerprint(first) != tokenizer_fingerprint(second)
+
+
+@pytest.fixture
+def cli_training(tmp_path, monkeypatch):
+    """Exercise the real CLI and optimizer with a small offline GPT and vocabulary."""
+    corpus = tmp_path / 'corpus.txt'
+    corpus.write_text('A small offline corpus for next token training.\n' * 20)
+    tokenizer = SimpleNamespace(
+        vocab_size=71, encoder={str(i): i for i in range(71)}, bpe_ranks={},
+        encode=lambda text, **kwargs: [ord(character) % 71 for character in text],
+    )
+    initial_states = []
+
+    def load_small_model(*args, **kwargs):
+        model = GPT(GPTConfig(vocab_size=71, d_model=16, n_heads=4, n_layers=2,
+                              max_seq_len=16, embd_dropout=.1, attn_dropout=.1,
+                              resid_dropout=.1))
+        initial_states.append({name: value.clone() for name, value in model.state_dict().items()})
+        return model
+
+    monkeypatch.setattr(train.GPT2Tokenizer, 'from_pretrained', lambda *a, **k: tokenizer)
+    monkeypatch.setattr(train, 'from_pretrained', load_small_model)
+
+    def run(output_name, *options):
+        output = tmp_path / output_name
+        monkeypatch.setattr(sys, 'argv', [
+            'train.py', '--data', str(corpus), '--model', 'offline-test-model',
+            '--offline', '--device', 'cpu', '--steps', '4', '--warmup-steps', '1',
+            '--block-size', '4', '--batch-size', '2', '--eval-every', '2',
+            '--eval-batches', '1', '--save-every', '2', '--output', str(output),
+            *map(str, options),
+        ])
+        train.main()
+        return torch.load(output, map_location='cpu', weights_only=True)
+
+    return SimpleNamespace(run=run, initial_states=initial_states)
+
+
+def assert_nested_equal(left, right):
+    if isinstance(left, torch.Tensor):
+        assert torch.equal(left, right)
+    elif isinstance(left, dict):
+        assert left.keys() == right.keys()
+        for key in left:
+            assert_nested_equal(left[key], right[key])
+    elif isinstance(left, (list, tuple)):
+        assert type(left) is type(right) and len(left) == len(right)
+        for a, b in zip(left, right):
+            assert_nested_equal(a, b)
+    else:
+        assert left == right
+
+
+def test_cli_adamw_defaults_update_weights_and_accumulate_moments(cli_training):
+    state = cli_training.run('adamw.pt')
+    assert state['optimizer_name'] == 'AdamW'
+    assert state['training']['learning_rate'] == 5e-5
+    assert state['training']['weight_decay'] == .1
+    groups = state['optimizer']['param_groups']
+    assert len(groups) == 2
+    assert [group['weight_decay'] for group in groups] == [.1, 0.]
+    for group in groups:
+        assert group['betas'] == (.9, .999)
+        assert group['eps'] == 1e-8
+        assert group['lr'] == pytest.approx(5e-6)  # Cosine ends at 10% of peak.
+    model = GPT(GPTConfig(**state['config']))
+    assert len(groups[0]['params']) == sum(p.dim() >= 2 for p in model.parameters())
+    assert len(groups[1]['params']) == sum(p.dim() < 2 for p in model.parameters())
+    parameter_ids = [identifier for group in groups for identifier in group['params']]
+    assert len(parameter_ids) == len(list(model.parameters()))
+    assert len(set(parameter_ids)) == len(parameter_ids)
+    assert not torch.equal(state['model']['token_emb.weight'],
+                           cli_training.initial_states[0]['token_emb.weight'])
+    assert torch.equal(state['model']['token_emb.weight'], state['model']['head.weight'])
+    moments = state['optimizer']['state']
+    assert moments
+    assert all(values['step'].item() == 4 for values in moments.values())
+    assert all(torch.isfinite(values['exp_avg']).all() and
+               torch.isfinite(values['exp_avg_sq']).all() for values in moments.values())
+    assert any(torch.count_nonzero(values['exp_avg_sq']) for values in moments.values())
+
+
+def test_cli_adamw_respects_learning_rate_and_matrix_only_decay(cli_training):
+    state = cli_training.run('configured.pt', '--learning-rate', '.0002', '--weight-decay', '.01')
+    assert state['training']['learning_rate'] == 2e-4
+    assert state['optimizer']['param_groups'][0]['lr'] == pytest.approx(2e-5)
+    assert state['optimizer']['param_groups'][0]['weight_decay'] == .01
+    assert state['optimizer']['param_groups'][1]['lr'] == pytest.approx(2e-5)
+    assert state['optimizer']['param_groups'][1]['weight_decay'] == 0
+
+
+@pytest.mark.parametrize('legacy_without_optimizer_name', [False, True])
+def test_cli_adamw_resume_matches_uninterrupted_weights_moments_and_rng(
+        cli_training, tmp_path, monkeypatch, legacy_without_optimizer_name):
+    middle = tmp_path / 'step-two.pt'
+    original_save = train.save_checkpoint
+
+    def keep_intermediate_checkpoint(path, model, optimizer, step, *args):
+        original_save(path, model, optimizer, step, *args)
+        if step == 2:
+            shutil.copyfile(path, middle)
+
+    monkeypatch.setattr(train, 'save_checkpoint', keep_intermediate_checkpoint)
+    baseline = cli_training.run('baseline.pt')
+    monkeypatch.setattr(train, 'save_checkpoint', original_save)
+    if legacy_without_optimizer_name:
+        legacy = torch.load(middle, map_location='cpu', weights_only=True)
+        del legacy['optimizer_name']
+        torch.save(legacy, middle)
+    restored = cli_training.run('resumed.pt', '--resume', middle)
+    for name in ('model', 'optimizer', 'optimizer_name', 'step', 'training',
+                 'batch_rng_state', 'torch_rng_state', 'tokenizer_fingerprint'):
+        assert_nested_equal(baseline[name], restored[name])
+
+
+def test_cli_rejects_adam_resume_but_restarts_from_weights(cli_training, tmp_path, capsys):
+    state = cli_training.run('source.pt')
+    model = GPT(GPTConfig(**state['config']))
+    model.load_state_dict(state['model'])
+    old_optimizer = torch.optim.Adam(model.parameters(), lr=1e-3, weight_decay=0.)
+    train.next_token_loss(model, torch.tensor([[1, 2, 3]]), torch.tensor([[2, 3, 4]])).backward()
+    old_optimizer.step()
+    state['model'] = model.state_dict()
+    state['optimizer'] = old_optimizer.state_dict()
+    state['training']['learning_rate'] = 1e-3
+    state['training']['weight_decay'] = 0.
+    state['optimizer_name'] = 'Adam'
+    adam_path = tmp_path / 'adam.pt'
+    torch.save(state, adam_path)
+
+    with pytest.raises(SystemExit) as exc:
+        cli_training.run('rejected.pt', '--resume', adam_path)
+    assert exc.value.code == 2
+    assert '--checkpoint' in capsys.readouterr().err
+    assert not (tmp_path / 'rejected.pt').exists()
+
+    restarted = cli_training.run('restarted.pt', '--checkpoint', adam_path, '--steps', '1')
+    assert restarted['optimizer_name'] == 'AdamW'
+    assert restarted['step'] == 1
+    assert restarted['training']['learning_rate'] == 5e-5
+    assert restarted['training']['weight_decay'] == .1
+    groups = restarted['optimizer']['param_groups']
+    assert len(groups) == 2
+    assert [group['weight_decay'] for group in groups] == [.1, 0.]
+    assert all(values['step'].item() == 1 for values in restarted['optimizer']['state'].values())
+    assert not torch.equal(restarted['model']['token_emb.weight'], state['model']['token_emb.weight'])
