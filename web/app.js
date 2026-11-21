@@ -91,14 +91,21 @@ if (typeof document !== "undefined") (() => {
     modelName = typeof result.model === "string" ? result.model : "Easton";
     streaming = result.streaming === true;
     const label = modelName;
-    document.title = `${label} · Chat`;
-    document.getElementById("brand").setAttribute("aria-label", `${modelName} chat`);
+    const isCounterpart = result.backend === "mlx";
+    const identity = isCounterpart ? `${label} — AI Digital Counterpart` : `Chat with ${label}`;
+    document.title = isCounterpart ? identity : `${label} · Chat`;
+    document.getElementById("brand").setAttribute("aria-label", identity);
     document.getElementById("brand-name").textContent = label;
     document.getElementById("brand-mark").textContent = modelName.charAt(0).toLowerCase();
-    document.getElementById("welcome-title").textContent = `Chat with ${label}`;
-    document.getElementById("powered-by").textContent = `Powered by ${label}`;
+    document.getElementById("welcome-title").textContent = identity;
+    document.getElementById("welcome-description").textContent = isCounterpart
+      ? "An AI representation of Easton. Replies are automated, not live messages from the creator."
+      : `Start a conversation with ${label}.`;
+    document.getElementById("powered-by").textContent = isCounterpart ? "AI counterpart" : `Powered by ${label}`;
     document.getElementById("model-note").textContent = result.backend === "mlx"
-      ? "Chat in English or Chinese. Earlier turns may be shortened to fit the context."
+      ? (result.fact_mode === "grounded"
+        ? "Personal answers use reviewed facts. General answers may contain mistakes."
+        : "Chat in English or Chinese. Earlier turns may be shortened to fit the context.")
       : "GPT-2 works best in English. Replies may repeat or drift off topic.";
     const defaults = result.defaults || {};
     generationSettings = {

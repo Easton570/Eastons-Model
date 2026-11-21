@@ -144,7 +144,8 @@ def test_meta_loading_materializes_once_and_rebuilds_rope(reference, tmp_path, m
     {"rope_scaling": {"rope_type": "llama3", "factor": 8.0}},
     {"rope_scaling": {"type": "linear", "factor": 2.0}},
     {"rope_parameters": {"rope_type": "dynamic", "factor": 2.0}},
-    {"rope_parameters": {"rope_type": "default", "rope_theta": 5000.0}},
+    # Build the conflict explicitly: newer Transformers stores theta only in rope_parameters.
+    {"rope_theta": 10000.0, "rope_parameters": {"rope_type": "default", "rope_theta": 5000.0}},
     {"partial_rotary_factor": 0.5}, {"sliding_window": 16},
     {"quantization_config": {"load_in_4bit": True}}, {"pretraining_tp": 2},
     {"num_key_value_heads": 0},
@@ -158,7 +159,7 @@ def test_unsupported_configuration_is_rejected(reference, updates):
 
 def test_default_rope_parameters_and_missing_kv_heads(reference):
     raw = reference.config.to_dict()
-    del raw["rope_theta"]
+    raw.pop("rope_theta", None)
     del raw["num_key_value_heads"]
     raw["rope_parameters"] = {"rope_type": "default", "rope_theta": 256.0}
     config = config_from_huggingface(raw)

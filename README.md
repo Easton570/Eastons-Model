@@ -2,7 +2,7 @@
 
 [![Tests](https://github.com/Easton570/Eastons-Model/actions/workflows/tests.yml/badge.svg)](https://github.com/Easton570/Eastons-Model/actions/workflows/tests.yml)
 
-**Easton** is a local conversational assistant with an English FastAPI chat interface, streaming replies, and support for English and Chinese. The default backend runs on Apple Silicon using MLX.
+**Easton** is an AI digital counterpart grounded in its creator's personal profile, with an English FastAPI chat interface, streaming replies, and support for English and Chinese. It speaks in first person about the documented background while identifying itself as an AI representation. The default backend runs on Apple Silicon using MLX.
 
 Easton uses **Qwen3-4B-Instruct-2507, quantized to 4 bits** by MLX Community. The pretrained tensors are unchanged: Easton is the application and assistant identity, not a claim of newly trained foundation-model weights. See the [model card](MODEL_CARD.md) and [attribution](NOTICE.md).
 
@@ -27,7 +27,8 @@ For the pinned upstream download instead, run `.venv-qwen/bin/python download_qw
 
 ## What runs locally
 
-- One resident 4-bit model, one inference worker, and a 2,048-token total context budget.
+- One resident 4-bit model, one inference worker, and a 4,096-token total context budget.
+- Grounded personal answers from 39 bilingual cards; general chat uses the unchanged base model. No fine-tuning adapter is active by default.
 - Temperature 0.7, top-k 20, top-p 0.8, and at most 256 new tokens by default.
 - The model's chat template and both official EOS IDs.
 - Complete old turns are removed when necessary to reserve room for the answer.
@@ -35,9 +36,39 @@ For the pinned upstream download instead, run `.venv-qwen/bin/python download_qw
 - `/api/health`, JSON `/api/chat`, streaming `/api/chat/stream`, and `/docs`.
 - Conversation history lives in the browser and is supplied with each request; no server-side conversation archive is written.
 
-Measured on the project M2/8GB machine with short prompts: roughly 0.3–0.6 seconds to first visible text and 29–31 generated tokens/second after residency tuning. Longer histories and other applications can affect performance. These are local measurements, not a general benchmark guarantee.
+Earlier prompt-only measurements on the project M2/8GB machine with short prompts: roughly 0.3–0.6 seconds to first visible text and 29–31 generated tokens/second after residency tuning. Longer histories and other applications can affect performance. These are local measurements, not a general benchmark guarantee.
 
 This MLX backend requires macOS and Apple Silicon. The archived GPT-2 Dockerfile is historical; it is not an Easton deployment image. Publishing this repository and its release does not create an always-on public inference server.
+
+## Personal answers and release status
+
+The default `grounded` mode selects complete Chinese or English clauses from
+[39 reviewed-source cards](persona/grounded-release-v1/cards.json). It separates
+confirmed facts, confirmed negatives, unknown details, withheld information, and
+opinions. The language model does not rewrite personal answers. General chat uses
+a separate operating prompt and the unchanged quantized model. Browser messages
+cannot replace the system prompt or add approved personal facts.
+
+This is an **experimental release**, published at the owner's request. The latest
+160-answer development review found supported personal claims in all 135 personal
+replies, but 22 of those replies had relevance, scope, format, or completeness
+defects. Of 25 general replies, 10 failed the ability/completion review; two had
+identified technical factual errors. Categories overlap. The overall semantic
+acceptance gate did not pass; locked tests remain unopened. No rejected LoRA
+checkpoint is deployed. See [release evidence and limitations](docs/GROUNDED_PERSONA.md).
+
+The portable bundle verifies its file hashes at startup and works without private
+training files. Raw owner documents, private QA datasets, adapters, and local
+evaluation reports are excluded from this publication. The contact and social-profile
+cards withhold the personal email address in the public bundle. Hash checks establish
+bundle integrity, not answer correctness. Conversation history is not persistent
+memory, and generated opinions are not automatically the creator's confirmed views.
+
+To disable the fact layer, stop the server and run
+`EASTON_FACT_MODE=off ./start-easton.command`. This serves general chat with the
+same public general-discussion prompt. The older owner-local persona file is
+preserved but is not distributed or selected by this release. The default
+grounded mode rejects adapter or custom-prompt overrides.
 
 ## Research code retained
 
@@ -57,7 +88,7 @@ The experimental GPT architecture cannot accept the original GPT-2 checkpoint. I
 ## Verification
 
 ```bash
-.venv-qwen/bin/python -m pytest tests/test_server.py tests/test_qwen_server.py tests/test_qwen_runtime.py tests/test_frontend.py tests/test_release_weights.py -q
+.venv-qwen/bin/python -m pytest tests/test_server.py tests/test_qwen_server.py tests/test_qwen_runtime.py tests/test_grounded_release.py tests/test_grounded_runtime.py tests/test_frontend.py tests/test_release_weights.py -q
 node --test tests/test_chat_stream.cjs
 .venv-qwen/bin/python verify_qwen.py
 ```

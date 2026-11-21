@@ -22,5 +22,6 @@ print $$ > reports/qwen-server.pid
 export CHAT_BACKEND=mlx
 export HF_HUB_OFFLINE=1
 export TOKENIZERS_PARALLELISM=false
-export QWEN_CONTEXT_LENGTH="${QWEN_CONTEXT_LENGTH:-2048}"
+export QWEN_CONTEXT_LENGTH="${QWEN_CONTEXT_LENGTH:-4096}"
+export EASTON_FACT_MODE="${EASTON_FACT_MODE:-grounded}"
 exec .venv-qwen/bin/python -m uvicorn server:app --host 127.0.0.1 --port "${PORT:-8000}" --workers 1

@@ -10,11 +10,20 @@ Optional settings:
 
 ```bash
 PORT=8001 ./start-easton.command
-QWEN_CONTEXT_LENGTH=4096 ./start-easton.command
+QWEN_CONTEXT_LENGTH=2048 ./start-easton.command
 QWEN_KEEP_RESIDENT=0 ./start-easton.command
 QWEN_MODEL_PATH=/absolute/path/to/model ./start-easton.command
+EASTON_FACT_MODE=off ./start-easton.command
 ```
 
-Keep the initial 2,048-token context on an 8GB Mac until longer histories have been measured. File storage and iCloud capacity do not increase unified memory. The model files must be available locally during inference.
+The local chat default is 4,096 tokens on the 8GB Mac. File storage and iCloud capacity do not increase unified memory. The model files must be available locally during inference.
 
 The `legacy/Dockerfile.gpt2` file is preserved historical material. It is not a supported Easton image and its old checkpoint assumptions do not describe the modern experimental GPT branch.
+
+The default launch uses the portable `persona/grounded-release-v1` fact bundle.
+Health metadata reports `fact_mode: grounded`, the bundle version, and
+`adapter_active: false`. Do not carry an old `QWEN_ADAPTER_PATH` or
+`QWEN_SYSTEM_PROMPT_PATH` override into this mode: startup rejects those settings.
+Stop the server before switching modes; `EASTON_FACT_MODE=off` serves general chat
+without the fact layer. Both modes use the same model files and generation defaults.
+See [experimental release limitations](GROUNDED_PERSONA.md).

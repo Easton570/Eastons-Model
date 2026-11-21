@@ -18,3 +18,14 @@ reports/
 models/
 *.log
 release-assets/
+# Owner-reviewed personal training data stays local until separately approved.
+persona/sft/
+persona/sft-v2/
+persona/grounded-v1/
+persona/grounded-eval-v1/
+persona/system.en.txt
+persona/biography.en.md
+persona/facts.json
+persona/reviewed-answers.json
+persona/REVIEW.md
+persona/REFERENCE_ANSWERS.md

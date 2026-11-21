@@ -1,10 +1,10 @@
 # Easton Chat on Apple Silicon
 
-This optional backend runs `mlx-community/Qwen3-4B-Instruct-2507-4bit` through MLX and the existing FastAPI page. It leaves the handwritten `gpt2/` and `llama/` model implementations, loaders, and training scripts unchanged. MLX weights cannot be loaded into those handwritten PyTorch classes directly.
+The default backend runs `mlx-community/Qwen3-4B-Instruct-2507-4bit` through MLX and the existing FastAPI page. It leaves the handwritten `gpt2/` and `llama/` model implementations, loaders, and training scripts unchanged. MLX weights cannot be loaded into those handwritten PyTorch classes directly.
 
 ## Local setup
 
-Use an Apple Silicon Mac with a compatible macOS version and Python 3.11 or newer. The initial target is M2 with 8GB unified memory. Start with 2,048 tokens of total context, one resident model, and one request at a time. Free at least 10GB of local disk space if possible; the download script enforces a 5GiB minimum before a new download. iCloud capacity does not add inference memory or replace local model storage.
+Use an Apple Silicon Mac with a compatible macOS version and Python 3.11 or newer. The initial target is M2 with 8GB unified memory. The default setup uses 4,096 tokens of total context, one resident model, and one request at a time. Free at least 10GB of local disk space if possible; the download script enforces a 5GiB minimum before a new download. iCloud capacity does not add inference memory or replace local model storage.
 
 From the repository directory:
 
@@ -25,6 +25,9 @@ The Qwen runtime uses its own environment so the research environment's PyTorch 
 
 ## Chat behavior
 
+Personal questions use the portable reviewed-source fact layer by default. General
+chat continues through MLX. See [grounded release behavior and limitations](GROUNDED_PERSONA.md).
+
 - The web page displays the actual loaded model reported by `/api/health`.
 - Qwen defaults: temperature 0.7, top-k 20, top-p 0.8, maximum 256 new tokens.
 - `/api/chat` returns the existing JSON response format. `/api/chat/stream` returns newline-delimited JSON events: `delta`, then `done`, or `error`.
@@ -40,7 +43,7 @@ The explicit `CHAT_BACKEND=gpt2` research route remains available and continues 
 ## Optional settings
 
 ```bash
-QWEN_CONTEXT_LENGTH=4096 ./start-qwen.command
+QWEN_CONTEXT_LENGTH=2048 ./start-qwen.command
 PORT=8001 ./start-qwen.command
 QWEN_MODEL_PATH=/absolute/path/to/the/downloaded/model ./start-qwen.command
 ```

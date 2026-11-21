@@ -21,7 +21,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 from starlette.concurrency import run_in_threadpool
 
-from qwen_runtime import PromptTooLong
+from qwen_runtime import AnswerBudgetTooSmall, PromptTooLong
 
 
 ROOT = Path(__file__).resolve().parent
@@ -97,7 +97,7 @@ def create_app(runtime_loader: Callable | None = None, web_dir: str | Path | Non
     application = FastAPI(
         title="Easton Chat API",
         description="Chat locally with Easton. History is supplied per request; no sessions are stored.",
-        version="2.0.0", lifespan=lifespan,
+        version="2.1.0", lifespan=lifespan,
     )
     application.state.runtime = None
 
@@ -163,6 +163,8 @@ def create_app(runtime_loader: Callable | None = None, web_dir: str | Path | Non
             return ChatResponse(reply=answer, history=history, elapsed_ms=round((time.perf_counter() - started) * 1000, 2))
         except PromptTooLong as exc:
             raise HTTPException(status_code=413, detail=str(exc)) from exc
+        except AnswerBudgetTooSmall as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
         except HTTPException:
             raise
         except Exception as exc:
@@ -207,6 +209,8 @@ def create_app(runtime_loader: Callable | None = None, web_dir: str | Path | Non
                     raise RuntimeError("Generation ended without a final result.")
             except PromptTooLong as exc:
                 send({"type": "error", "status": 413, "detail": str(exc)})
+            except AnswerBudgetTooSmall as exc:
+                send({"type": "error", "status": 422, "detail": str(exc)})
             except Exception:
                 logger.exception("Streaming inference failed")
                 send({"type": "error", "status": 500, "detail": "Generation failed. Please retry or check the server terminal."})
