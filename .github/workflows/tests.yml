@@ -1,7 +1,7 @@
 name: Tests
 on:
   push:
-    branches: [main]
+    branches: [codex/gpt2-from-scratch]
   pull_request:
   workflow_dispatch:
 permissions:

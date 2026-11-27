@@ -1,6 +1,8 @@
 # GPT-2 From Scratch
 
-[![Tests](https://github.com/Easton570/gpt2-from-scratch/actions/workflows/tests.yml/badge.svg)](https://github.com/Easton570/gpt2-from-scratch/actions/workflows/tests.yml)
+[![GPT-2 tests](https://github.com/Easton570/Eastons-Model/actions/workflows/tests.yml/badge.svg?branch=codex%2Fgpt2-from-scratch)](https://github.com/Easton570/Eastons-Model/actions/workflows/tests.yml?query=branch%3Acodex%2Fgpt2-from-scratch)
+
+This branch preserves the original GPT-2 small reproduction and its FastAPI demo. The [Easton chat application](https://github.com/Easton570/Eastons-Model/tree/main) and [modern transformer experiments](https://github.com/Easton570/Eastons-Model/tree/codex/transformer-lab) have separate branches.
 
 A handwritten PyTorch implementation of GPT-2 small, connected to a minimal English chat interface through FastAPI. The model runs with real official pretrained weights: **12 Transformer blocks and 124,439,808 unique parameters**.
 
@@ -11,7 +13,7 @@ The tokenizer, model forward pass, weight mapping, and autoregressive generation
 Use Python 3.10 or newer. Python 3.11 is used by CI and the Docker image.
 
 ```bash
-git clone https://github.com/Easton570/gpt2-from-scratch.git
+git clone --single-branch --branch codex/gpt2-from-scratch https://github.com/Easton570/Eastons-Model.git gpt2-from-scratch
 cd gpt2-from-scratch
 python3 -m venv .venv
 source .venv/bin/activate
