@@ -18,7 +18,7 @@ EASTON_FACT_MODE=off ./start-easton.command
 
 The local chat default is 4,096 tokens on the 8GB Mac. File storage and iCloud capacity do not increase unified memory. The model files must be available locally during inference.
 
-The `legacy/Dockerfile.gpt2` file is preserved historical material. It is not a supported Easton image and its old checkpoint assumptions do not describe the modern experimental GPT branch.
+For the original GPT-2 Dockerfile and its deployment instructions, use the [handwritten GPT-2 branch](https://github.com/Easton570/Eastons-Model/tree/codex/gpt2-from-scratch).
 
 The default launch uses the portable `persona/grounded-release-v1` fact bundle.
 Health metadata reports `fact_mode: grounded`, the bundle version, and

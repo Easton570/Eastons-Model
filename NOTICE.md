@@ -9,7 +9,7 @@ Easton's Model is an independent project maintained by Easton570. Easton is the 
 - Pinned conversion revision: `50d427756c6b1b2fe0c0a10f67fbda1fc8e82c1b`.
 - License for redistributed Qwen weights, tokenizer, and configuration: Apache License 2.0, reproduced in `LICENSE-QWEN` and included in the release.
 
-The published model tensors are the existing MLX Community quantization. The served weights have no additional pretraining or fine-tuning. Local experimental adapters are not activated or distributed in this release. Assistant naming is supplied through the application and system prompt. Release packaging splits the original file into transport chunks and reconstructs it byte-for-byte, with hashes recorded in the manifest. Runtime architecture and tokenizer metadata retain their upstream identifiers.
+The base weight assets in easton-v1.0.0 contain the existing MLX Community quantization. Preview C distributes its fine-tuned LoRA separately and loads it with the same base checkpoint. Assistant naming is supplied through the application and system prompt. Release packaging splits the original file into transport chunks and reconstructs it byte-for-byte, with hashes recorded in the manifest. Runtime architecture and tokenizer metadata retain their upstream identifiers.
 
 The MLX runtime and other dependencies retain their respective licenses. Project-owned source code is MIT-licensed.
 

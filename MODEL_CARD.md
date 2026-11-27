@@ -30,6 +30,8 @@ Technical attribution remains in project documentation.
 
 ## Distribution
 
+[Easton v1.0.0](https://github.com/Easton570/Eastons-Model/releases/tag/easton-v1.0.0) supplies the base checkpoint. [Preview C v1](https://github.com/Easton570/Eastons-Model/releases/tag/preview-c-v1) supplies a standalone download of the adapter and its checksum.
+
 GitHub Release assets contain the original weight file split into parts smaller than 2GiB, all required tokenizer and configuration files, provenance metadata, and `easton-manifest.json`. `download_easton.py` checks each part and the reconstructed weight file using SHA-256. The reconstructed file remains named `model.safetensors`, and the original `qwen3` architecture identifiers are retained for runtime compatibility.
 
 ## Limitations

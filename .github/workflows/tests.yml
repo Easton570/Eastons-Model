@@ -27,7 +27,7 @@ jobs:
         run: |
           pip install torch==2.8.0 --index-url https://download.pytorch.org/whl/cpu
           pip install -r requirements-dev.txt
-      - name: Test model, tokenizer, generation, training, API, and interface
+      - name: Test chat, model compatibility, API, and interface
         run: python -m pytest -q
 
       - name: Test streamed reply handling

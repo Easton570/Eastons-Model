@@ -1,6 +1,6 @@
 # Easton Chat on Apple Silicon
 
-The default backend runs `mlx-community/Qwen3-4B-Instruct-2507-4bit` through MLX and the existing FastAPI page. It leaves the handwritten `gpt2/` and `llama/` model implementations, loaders, and training scripts unchanged. MLX weights cannot be loaded into those handwritten PyTorch classes directly.
+The default backend runs `mlx-community/Qwen3-4B-Instruct-2507-4bit` through MLX and the existing FastAPI page. The [transformer lab](https://github.com/Easton570/Eastons-Model/tree/codex/transformer-lab) contains the separate handwritten PyTorch architecture and training examples.
 
 ## Local setup
 
