@@ -1,6 +1,6 @@
 # Easton Model Card
 
-Easton is the model deployment and personal chatbot distributed by **Easton's Model**. Its pretrained weights are the existing **Qwen3-4B-Instruct-2507** checkpoint in **MLX 4-bit** form. This release does not introduce new pretraining or fine-tuning, and does not alter the upstream weight tensors. The Easton name, system prompt, local application, and distribution packaging are project customizations.
+Easton is the model deployment and personal chatbot distributed by **Easton's Model**. Its pretrained weights are the existing **Qwen3-4B-Instruct-2507** checkpoint in **MLX 4-bit** form. The default service uses the original quantized weights. The optional C preview adds a separately trained LoRA during inference. The Easton name, system prompt, local application, and distribution packaging are project customizations.
 
 ## Source and license
 
@@ -25,8 +25,7 @@ interface discloses that replies are automated representations, not live message
 The public runtime bundle is in `persona/grounded-release-v1`. Its hashes are
 checked before model loading; private source documents are not runtime dependencies.
 Use `EASTON_FACT_MODE=off` for general chat without the fact layer.
-Experimental local fine-tuning runs exist, but their adapters are not deployed or
-distributed in this release. The served pretrained tensors remain unchanged.
+The preview launcher loads the published C adapter alongside the same base checkpoint.
 Technical attribution remains in project documentation.
 
 ## Distribution
@@ -42,3 +41,7 @@ review found 22 instruction/completeness defects among 135 personal replies, des
 all their personal claims having source support. General chat also produced factual
 errors and unfinished answers. The fixed corpus does not establish universal
 personal-fact coverage. See `docs/GROUNDED_PERSONA.md` for counts and scope.
+
+## Semantic transfer preview C
+
+The optional [Preview C](docs/SEMANTIC_TRANSFER_PREVIEW.md) adds a trained LoRA to the existing 4-bit base. It is a research checkpoint for direct closed-book chat. The grouped adapter scored 79/100 on the paired PAWS-X development sample and 0/8 on the closed-book personal questions. Use the preview launcher to select it explicitly.

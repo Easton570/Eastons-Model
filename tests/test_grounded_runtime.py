@@ -103,6 +103,32 @@ def test_general_chat_uses_the_model_with_no_biography_prompt():
         assert 'January 2003' not in runtime.tokenizer.messages[0]['content']
 
 
+@pytest.mark.parametrize('grounded', [True, False])
+def test_calculation_preserves_history_and_bypasses_generation_in_both_apis(grounded):
+    runtime = Runtime()
+    if not grounded:
+        runtime.grounded_responder = None
+    history = [{'user': 'What is your major?', 'assistant': 'Earlier text with the incorrect number 401.'}]
+    payload = {'message': '计算17乘以23，只输出结果。', 'history': history, 'max_new_tokens': 64}
+    with TestClient(create_app(runtime_loader=lambda: runtime)) as client:
+        for endpoint in ('/api/chat', '/api/chat/stream'):
+            answer = result(client.post(endpoint, json=payload), endpoint)
+            assert answer['reply'] == '391'
+            assert answer['history'] == history + [{'user': payload['message'], 'assistant': '391'}]
+            if endpoint.endswith('/stream'):
+                assert answer['generation_tokens'] == 0
+    assert runtime.calls == 0
+
+
+@pytest.mark.parametrize('endpoint', ['/api/chat', '/api/chat/stream'])
+def test_calculation_rejects_a_budget_that_would_truncate_the_number(endpoint):
+    with TestClient(create_app(runtime_loader=Runtime)) as client:
+        response = client.post(endpoint, json={'message': '17×23', 'max_new_tokens': 1})
+        assert response.status_code == 422
+        assert 'delta' not in response.text
+        assert client.app.state.runtime.calls == 0
+
+
 def test_cancelled_approved_reply_never_emits_text():
     runtime = Runtime()
     payload = SimpleNamespace(message='What is your major?', history=[], max_new_tokens=512)

@@ -80,7 +80,9 @@ if (typeof document !== "undefined") (() => {
   let history = [];
   let busy = false;
   let serviceReady = false;
-  let healthPending = false;
+  let healthRequest = null;
+  let previewActive = null;
+  let conversationVersion = 0;
   let composing = false;
   let failedTurn = null;
   let modelName = "Easton";
@@ -88,9 +90,12 @@ if (typeof document !== "undefined") (() => {
   let generationSettings = { temperature: 0.8, top_k: 50, max_new_tokens: 64, do_sample: true };
 
   function updateModel(result) {
+    const preview = result.experiment_arm === "C" && result.fact_mode === "off";
+    if (previewActive !== null && previewActive !== preview) clearTranscript();
+    previewActive = preview;
     modelName = typeof result.model === "string" ? result.model : "Easton";
     streaming = result.streaming === true;
-    const label = modelName;
+    const label = preview ? `${modelName} · Preview C` : modelName;
     const isCounterpart = result.backend === "mlx";
     const identity = isCounterpart ? `${label} — AI Digital Counterpart` : `Chat with ${label}`;
     document.title = isCounterpart ? identity : `${label} · Chat`;
@@ -102,7 +107,9 @@ if (typeof document !== "undefined") (() => {
       ? "An AI representation of Easton. Replies are automated, not live messages from the creator."
       : `Start a conversation with ${label}.`;
     document.getElementById("powered-by").textContent = isCounterpart ? "AI counterpart" : `Powered by ${label}`;
-    document.getElementById("model-note").textContent = result.backend === "mlx"
+    document.getElementById("model-note").textContent = preview
+      ? "Closed-book preview. Personal answers are generated without looking up reviewed facts."
+      : result.backend === "mlx"
       ? (result.fact_mode === "grounded"
         ? "Personal answers use reviewed facts. General answers may contain mistakes."
         : "Chat in English or Chinese. Earlier turns may be shortened to fit the context.")
@@ -135,9 +142,12 @@ if (typeof document !== "undefined") (() => {
     updateSendButton();
   }
 
-  async function checkHealth(showConnecting = false) {
-    if (healthPending) return serviceReady;
-    healthPending = true;
+  function checkHealth(showConnecting = false) {
+    if (!healthRequest) healthRequest = fetchHealth(showConnecting).finally(() => { healthRequest = null; });
+    return healthRequest;
+  }
+
+  async function fetchHealth(showConnecting) {
     if (showConnecting) setConnection("connecting");
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 5000);
@@ -151,7 +161,6 @@ if (typeof document !== "undefined") (() => {
       setConnection("offline");
     } finally {
       clearTimeout(timer);
-      healthPending = false;
     }
     return serviceReady;
   }
@@ -212,12 +221,15 @@ if (typeof document !== "undefined") (() => {
   async function submitMessage() {
     const message = input.value.trim();
     if (busy || !message) return;
-    if (!serviceReady && !await checkHealth(true)) {
+    setBusy(true);
+    if (!await checkHealth(!serviceReady)) {
       errorText.textContent = "Could not connect to the server. Make sure it is running, then try again.";
       errorNotice.hidden = false;
+      setBusy(false);
       return;
     }
 
+    const version = conversationVersion;
     let userNode;
     if (failedTurn && failedTurn.message === message) {
       userNode = failedTurn.node;
@@ -230,7 +242,6 @@ if (typeof document !== "undefined") (() => {
     errorNotice.hidden = true;
     input.value = "";
     resizeInput();
-    setBusy(true);
     const pendingNode = appendPending();
     const useStreaming = streaming;
 
@@ -258,6 +269,7 @@ if (typeof document !== "undefined") (() => {
         validateChatResult(result);
       }
 
+      if (version !== conversationVersion) return;
       history = result.history;
       pendingNode.classList.remove("is-pending");
       const body = pendingNode.querySelector(".message-body");
@@ -275,6 +287,7 @@ if (typeof document !== "undefined") (() => {
       }
       setConnection("ready");
     } catch (error) {
+      if (version !== conversationVersion) return;
       pendingNode.remove();
       failedTurn = { message, node: userNode };
       input.value = message;
@@ -314,14 +327,18 @@ if (typeof document !== "undefined") (() => {
       void submitMessage();
     });
   });
-  resetButton.addEventListener("click", () => {
-    if (busy) return;
+  function clearTranscript() {
+    conversationVersion += 1;
     history = [];
     failedTurn = null;
     messages.replaceChildren();
     welcome.hidden = false;
     transcript.dataset.empty = "true";
     errorNotice.hidden = true;
+  }
+  resetButton.addEventListener("click", () => {
+    if (busy) return;
+    clearTranscript();
     input.value = "";
     resizeInput();
     updateSendButton();

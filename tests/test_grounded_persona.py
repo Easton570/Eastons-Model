@@ -9,7 +9,7 @@ import pytest
 from grounded_persona import Decision, GroundedReplyTooLong, GroundedResponder, requested_language
 
 
-IDS = "identity education major graduation ai_transition investment_work us_work openai stanford stem_degree research_training publications safety_design safety_results representation_research representation_results pusht_training pusht_results birth birth_day hometown residence contact employer_details investment_returns sports teams reading values accountability technology open_closed commitments origin birth_year birth_month".split()
+IDS = "identity education major graduation ai_transition investment_work us_work openai stanford stem_degree research_training publications safety_work safety_design safety_results representation_research representation_results pusht_training pusht_results birth birth_day hometown residence contact employer_details investment_returns sports teams reading values accountability technology open_closed commitments origin birth_year birth_month".split()
 
 
 @pytest.fixture
@@ -156,9 +156,9 @@ def test_future_interest_uses_current_known_research_without_new_promise(respond
     responder.validate_decision(result)
 
 
-def test_unrecognized_personal_role_is_not_a_general_explanation(responder):
+def test_career_overview_uses_only_documented_work(responder):
     result = responder.route("Explain your career and job history.")
-    assert result.mode == "clarify"
+    assert result.mode == "facts" and result.fact_ids == ("investment_work", "safety_work")
 
 
 def test_mixed_query_keeps_personal_part_out_of_generation(responder):

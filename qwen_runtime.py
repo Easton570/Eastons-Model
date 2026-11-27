@@ -11,6 +11,7 @@ import os
 import struct
 from threading import Event
 
+from exact_arithmetic import calculate_exact
 
 MODEL_NAME = "Easton"
 BASE_MODEL_ID = "Qwen/Qwen3-4B-Instruct-2507"
@@ -42,7 +43,7 @@ class PromptTooLong(ValueError):
 
 
 class AnswerBudgetTooSmall(ValueError):
-    """A complete approved answer cannot fit the requested output budget."""
+    """A complete factual or calculated reply cannot fit the output budget."""
 
 
 @dataclass(frozen=True)
@@ -304,6 +305,11 @@ class QwenRuntime:
                     if len(self.tokenizer.encode(answer, add_special_tokens=False)) > payload.max_new_tokens:
                         raise AnswerBudgetTooSmall("Increase max_new_tokens to fit a complete approved reply.")
                 return ApprovedReply(answer, history[-31:], payload.message, decision.mode, decision.fact_ids)
+        calculation = calculate_exact(payload.message)
+        if calculation is not None:
+            if len(self.tokenizer.encode(calculation, add_special_tokens=False)) > payload.max_new_tokens:
+                raise AnswerBudgetTooSmall("Increase max_new_tokens to fit the complete calculation result.")
+            return ApprovedReply(calculation, history[-31:], payload.message, "arithmetic", ())
         return prepare_prompt(
             self.tokenizer, history,
             payload.message, payload.max_new_tokens, self.context_length,

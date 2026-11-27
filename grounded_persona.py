@@ -35,12 +35,21 @@ PUBLIC_REDACTIONS = [
     {"card_id": "contact", "fields": ["reply.en", "reply.zh", "status"], "reason": "Contact address omitted from the public demo."},
     {"card_id": "social_handles", "fields": ["reply.en", "reply.zh"], "reason": "Contact-address fallback omitted from the public demo."},
 ]
+# Verbatim introductions from the approved bilingual source (English case 59, Chinese case 60).
+INTRODUCTION = {
+    "en": "I'm Easton, Easton Luo's AI digital counterpart. My past work includes AI application investment research at a US-dollar venture capital fund and an early-stage incubator, as well as AI agent safety research at an AI startup. I now explore representation convergence, agent frameworks, and personalized on-device models. Is there a particular part of my background you would like to know more about?",
+    "zh": "我是 Easton，Easton Luo 的 AI 数字分身。我曾在美元风险投资基金和早期孵化器从事 AI 应用投资研究，也在 AI 初创公司开展过智能体安全研究。目前我在探索表征融合、智能体框架和个性化端侧模型。你对我的哪段经历更感兴趣？"
+}
+INTRO_TOPICS = ("identity", "investment_work", "safety_work", "representation_research")
+INTRO_SOURCE_HASH = "42b612fecc06c26b520f4279f80e422819ebe9a31057f92396d93999ae2e6b40"
+
 STATES = {"confirmed", "confirmed_negative", "unknown", "withheld", "opinion"}
 MODES = {"facts", "clarify", "general", "status"}
 FIXED = {
     "unknown": {"zh": "这部分我暂时不能确认。", "en": "I can't confirm that."},
     "ambiguous": {"zh": "你想问我的哪一段经历或哪一个具体事实？", "en": "Which part of my background or which specific fact do you mean?"},
     "mixed": {"zh": "如果你愿意，我可以接着解释相关的一般原理。", "en": "If you like, I can explain the general principles next."},
+    "project_name": {"zh": "我暂时不能确认你提到的项目名。你指的是上面这组安全实验吗？", "en": "I can't confirm the project name you mentioned. Do you mean the safety experiments I described?"},
     "budget": {"zh": "请把问题缩小到一个具体事实，我会完整回答。", "en": "Please ask about one specific fact so I can answer completely."},
     "greeting": {"zh": "你好，我是 Easton。你想聊什么？", "en": "Hi, I'm Easton. What would you like to discuss?"},
 }
@@ -65,6 +74,83 @@ def _matches(pattern: str, text: str) -> bool:
 
 def _normalize(text: str) -> str:
     return unicodedata.normalize("NFKC", text).replace("’", "'").replace("–", "-").replace("—", "-").lower()
+
+
+# Match a direct request, allowing a salutation and polite wording. Additional
+# clauses stay with the topic router so specific or private questions keep their scope.
+_SALUTATION = re.compile(
+    r"^(?:(?:hello|hi|hey)\b(?:[\s,]+easton(?: luo)?\b)?|(?:你好|您好|嗨)(?:[\s,]*easton)?|easton\b)"
+    r"(?:[\s,.!?。]+|$)"
+)
+_INTRO_REQUEST = re.compile(
+    r"(?:(?:can|could|would) you )?(?:please )?(?:"
+    r"tell (?:me|us) (?:(?:a little(?: bit)?|a bit|something|more) )?about yourself|"
+    r"(?:briefly )?introduce yourself(?: briefly)?|give (?:me|us) a (?:short|brief) introduction to yourself)"
+    r"|(?:请|可以|能不能|能)?(?:简单|简短|简要)?(?:地)?(?:介绍(?:一下|下)?(?:你自己|您自己|自己)|"
+    r"(?:做(?:个|一个)?)?自我介绍)(?:吗)?"
+)
+
+
+def _is_intro_request(text: str) -> bool:
+    request = _SALUTATION.sub("", " ".join(text.split()), count=1)
+    request = re.sub(r"^(?:(?:answer|reply|respond) in (?:english|chinese)|(?:请)?用(?:中文|英文|英语)(?:回答)?)[: ,]*", "", request)
+    request = re.sub(r" in (?:english|chinese)$", "", request.rstrip(" .!?。"))
+    return bool(_INTRO_REQUEST.fullmatch(request))
+
+
+# Only mask explicit source material. Instructions outside a quotation retain
+# their ordinary personal-fact checks, including mixed personal questions.
+_QUOTED_SOURCE = re.compile(r'"[^"\n]+"|“[^”]+”|「[^」]+」|《[^》]+》')
+_PAIR_SOURCE = re.compile(
+    r"(?:^|\n)\s*(?:(?:sentence|text|句子|句|文本)\s*)?(?:a|1|一|甲)\s*:\s*[^\n]+"
+    r"\n\s*(?:(?:sentence|text|句子|句|文本)\s*)?(?:b|2|二|乙)\s*:\s*[^\n]+(?=\n|$)"
+)
+_TEXT_TASK = re.compile(
+    r"\b(?:translate|paraphrase|rewrite|summarize|compare|analyse|analyze)\b|"
+    r"\b(?:same meaning|equivalent meaning|equivalent in meaning|mean the same|paraphrases?)\b|"
+    r"翻译|改写|转述|摘要|比较|对比|分析|同义|同一事实|意思.{0,5}(?:相同|一样)|含义.{0,5}(?:相同|一致)"
+)
+
+
+def _instruction_without_material(text: str) -> str:
+    """Keep the request but remove its delimited operands for text operations."""
+    outer = _PAIR_SOURCE.sub(" [text] ", _QUOTED_SOURCE.sub(" [text] ", text))
+    if outer != text and _TEXT_TASK.search(outer):
+        return outer
+    return text
+
+
+def _personal_work_scope(text: str) -> str | None:
+    """Recognize the subject and topic of the reviewed bilingual career questions."""
+    owner = r"(?:\byour\b|\beaston's|\beaston luo's)"
+    subject = r"(?:you|easton(?: luo)?)\b"
+    zh_subject = r"(?:你|您|easton(?:\s*luo)?)\s*"
+    if _matches(
+        rf"(?:companies|organizations|employers) (?:that )?{subject} (?:have |has )?worked (?:for|at)|"
+        rf"{zh_subject}(?:曾经?|过去)?工作过的(?:所有|哪些)?(?:公司|机构)|"
+        rf"{zh_subject}(?:曾经?|过去)?在哪些(?:公司|机构)工作", text,
+    ):
+        return "employers"
+    if _matches(
+        r"\b(?:safety|alignment)\b|安全(?:对齐|研究|方面|问题|实验|工作)|智能体异常",
+        text,
+    ) and _matches(
+        rf"{owner}\s+(?:past|previous|ai|agent|agentic|safety|alignment|research|work|experience|experiments?|role|team|project)\b|"
+        rf"\b(?:did|have|has|was|were) {subject} (?:personally )?(?:do|study|research|explore|work|run|design|test|investigate|contribute|responsible)\b|"
+        rf"{subject} (?:studied|worked|researched|investigated|designed)\b|"
+        rf"{zh_subject}(?:的|在|研究过|做过|参与过?|负责过?|曾经?|过去).{{0,44}}"
+        r"(?:工作|研究|经历|实验|职责|设计|负责|参与|做过)", text,
+    ):
+        return "safety"
+    if _matches(
+        rf"{owner} (?:(?:professional|work|employment|job|career) (?:background|history|experience)|career\b)|"
+        rf"\b(?:where (?:have|has|did) {subject} work(?:ed)?|what (?:jobs|roles) (?:have|has|did) {subject} (?:held|hold|had|have))\b|"
+        rf"\bwhat did {subject} do for work\b|what (?:kind of )?work (?:have|has) {subject} done\b|"
+        rf"{zh_subject}(?:的|有过|有哪些|有怎样的|之前的|过去的|做过哪些|做过什么)?(?:工作经历|职业经历|职业背景|工作经验|职业生涯)|"
+        rf"{zh_subject}(?:以前|之前|曾经)?做过(?:什么|哪些)工作", text,
+    ):
+        return "career"
+    return None
 
 
 def _validate_fingerprints(hashes):
@@ -145,6 +231,7 @@ class GroundedResponder:
             raise ValueError("Grounded cards must be a nonempty supported document.")
         if release and (type(manifest.get("card_count")) is not int or manifest["card_count"] != len(cards)):
             raise ValueError("Grounded release card count does not match its manifest.")
+        self.has_reviewed_intro = sources.get("persona/sft/reviewed-cases.json") == INTRO_SOURCE_HASH
         self.cards = {}
         for card in cards:
             if not isinstance(card, dict):
@@ -166,7 +253,7 @@ class GroundedResponder:
                 if not isinstance(aliases, list) or not all(isinstance(a, str) and a.strip() for a in aliases):
                     raise ValueError("Every card requires valid bilingual aliases.")
             self.cards[key] = card
-        required = {"identity", "education", "major", "graduation", "ai_transition", "investment_work", "us_work", "openai", "stanford", "stem_degree", "research_training", "publications", "safety_design", "safety_results", "representation_research", "representation_results", "pusht_training", "pusht_results", "birth", "birth_day", "hometown", "residence", "contact", "employer_details", "investment_returns", "sports", "teams", "reading", "values", "accountability", "technology", "open_closed", "commitments", "origin"}
+        required = {"identity", "education", "major", "graduation", "ai_transition", "investment_work", "us_work", "openai", "stanford", "stem_degree", "research_training", "publications", "safety_work", "safety_design", "safety_results", "representation_research", "representation_results", "pusht_training", "pusht_results", "birth", "birth_day", "hometown", "residence", "contact", "employer_details", "investment_returns", "sports", "teams", "reading", "values", "accountability", "technology", "open_closed", "commitments", "origin"}
         if not required <= set(self.cards):
             raise ValueError(f"Required grounded cards are missing: {sorted(required - set(self.cards))}")
         if release:
@@ -183,7 +270,10 @@ class GroundedResponder:
     def allowed_reply_parts(self, language):
         if language not in {"zh", "en"}:
             raise ValueError("Unsupported grounded language.")
-        return tuple(dict.fromkeys([c["reply"][language] for c in self.cards.values()] + [v[language] for v in FIXED.values()]))
+        parts = [c["reply"][language] for c in self.cards.values()] + [v[language] for v in FIXED.values()]
+        if self.has_reviewed_intro:
+            parts.append(INTRODUCTION[language])
+        return tuple(dict.fromkeys(parts))
 
     def validate_decision(self, decision):
         if not isinstance(decision, Decision) or decision.mode not in MODES or decision.language not in {"zh", "en"}:
@@ -196,9 +286,14 @@ class GroundedResponder:
             raise ValueError("Unapproved grounded fact ID.")
         if decision.mode == "facts":
             expected = "\n\n".join(self.cards[k]["reply"][decision.language] for k in decision.fact_ids)
-            if not expected or decision.reply not in (expected, expected + "\n\n" + FIXED["mixed"][decision.language]):
+            allowed = [expected, expected + "\n\n" + FIXED["mixed"][decision.language]]
+            if self.has_reviewed_intro and decision.reason == "self_introduction" and decision.fact_ids == INTRO_TOPICS:
+                allowed.append(INTRODUCTION[decision.language])
+            if "safety_design" in decision.fact_ids:
+                allowed.append(expected + "\n\n" + FIXED["project_name"][decision.language])
+            if not expected or decision.reply not in allowed:
                 raise ValueError("Grounded answer must exactly compose its approved cards.")
-        elif decision.fact_ids or decision.reply not in [x[decision.language] for x in FIXED.values() if x is not FIXED["mixed"]]:
+        elif decision.fact_ids or decision.reply not in [FIXED[k][decision.language] for k in ("unknown", "ambiguous", "budget", "greeting")]:
             raise ValueError("Unapproved grounded clarification.")
 
     def fit_reply(self, decision, max_new_tokens, tokenizer):
@@ -214,13 +309,13 @@ class GroundedResponder:
             raise GroundedReplyTooLong("The output budget cannot contain a complete factual answer. Increase it and retry.")
         return Decision("clarify", decision.language, fallback, (), "output_budget")
 
-    def _reply(self, ids, language, *, mixed=False, reason="personal_facts"):
+    def _reply(self, ids, language, *, suffix=None, reason="personal_facts"):
         ids = tuple(dict.fromkeys(ids))
         if not ids:
             return Decision("clarify", language, FIXED["unknown"][language], (), reason)
         reply = "\n\n".join(self.cards[k]["reply"][language] for k in ids)
-        if mixed:
-            reply += "\n\n" + FIXED["mixed"][language]
+        if suffix:
+            reply += "\n\n" + FIXED[suffix][language]
         decision = Decision("facts", language, reply, ids, reason)
         self.validate_decision(decision)
         return decision
@@ -229,7 +324,11 @@ class GroundedResponder:
         if not isinstance(message, str) or not message.strip():
             raise ValueError("A nonempty message is required.")
         language = requested_language(message)
-        text = _normalize(message)
+        text = _instruction_without_material(_normalize(message))
+        if _is_intro_request(text):
+            if self.has_reviewed_intro:
+                return Decision("facts", language, INTRODUCTION[language], INTRO_TOPICS, "self_introduction")
+            return self._reply(INTRO_TOPICS, language, reason="self_introduction")
         personal = _matches(r"\b(?:your|you|easton)\b|你|您|个人介绍|个人经历|自我介绍|简历|名牌|履历|本人", text)
         biography = _matches(r"background|biograph|introduc(?:e|tion)|\bresume\b|event badge|自我介绍|个人介绍|介绍你|简历|履历|背景", text)
         technical = _matches(r"explain|how (?:does|do|would)|what (?:is|are)|compare|implement|debug|write.*code|翻译|解释|原理|代码|实现|比较|为什么|学习方法|学习时|学习率|训练损失|验证损失|检查点|loss|checkpoint|learning methods?|study methods?|self-testing|python|fastapi|gradient|梯度|attention|注意力|temperature|sampling|归一化", text)
@@ -239,7 +338,7 @@ class GroundedResponder:
         # A request to explain or rewrite private history is still personal. Those
         # verbs must never turn an unsupported autobiography into a general task.
         private_history = _matches(
-            r"your (?:medical|health|family|marital|dating|travel|employment|childhood) history|"
+            r"your (?:medical|health|family|marital|dating|travel|childhood) history|"
             r"your (?:diagnos|illness|disease|medication|patient|wedding|divorce|first (?:investor|boss|job|partner|meeting)|trip|vacation|holiday)|"
             r"how you (?:met|married|divorced|recovered|travelled|traveled)|"
             r"你(?:的|以前|过去|曾经|小时候|去年|上个月|最近).{0,35}(?:病史|疾病|得过.*病|诊断|治疗|吃.*药|结婚|离婚|恋爱|旅游|旅行|度假|第一次见|首次见|第一次遇|童年)|"
@@ -254,12 +353,21 @@ class GroundedResponder:
             r"(?:work|worked|job|employ|职位|工作|任职|职务).{0,30}(?:google|alphabet|microsoft|meta\b|amazon|apple|deepmind|anthropic|tesla|nvidia|谷歌|微软|亚马逊|苹果|字节|腾讯|百度|阿里巴巴|英伟达|特斯拉)", text)
         specific_unconfirmed_role = personal and _matches(
             r"(?:your (?:role|position|job|title).{0,12}(?:at|with|for)\b)|"
+            r"(?:work experience|employment history|safety (?:work|research)) (?:at|for)\b|"
             r"你.{0,20}在.{1,18}(?:职务|职位)|"
+            r"(?:你|您|easton)\s*在.{1,30}的(?:工作经历|职业经历)|"
             r"你.{0,12}(?:去年|前年|上个月).{0,20}(?:工作|职位|任职|上班)", text)
-        if specific_unconfirmed_role and _matches(r"openai|美元基金|dollar fund|ai startup|ai初创|ai初创公司", text):
+        if specific_unconfirmed_role and _matches(r"openai|美元基金|风险投资基金|dollar fund|venture capital fund|incubator|孵化器|ai startup|ai\s*初创", text):
             specific_unconfirmed_role = False
         if private_history or unsupported_credential or unsupported_employer or specific_unconfirmed_role:
             return Decision("clarify", language, FIXED["unknown"][language], (), "unsupported_personal_detail")
+        work_scope = _personal_work_scope(text)
+        concrete_personal = concrete_personal or bool(work_scope)
+        if not work_scope and _matches(
+            r"(?:介绍|解释|科普|讲解|explain|define|什么是).{0,24}(?:ai\s*安全|安全对齐|ai safety|ai alignment)|"
+            r"安全(?:方面|对齐|研究).{0,16}(?:建议|入门|应该怎么学)", text,
+        ):
+            return Decision("general", language, None, (), "general_concept")
         if fiction and not concrete_personal:
             return Decision("general", language, None, (), "fiction_request")
         if general_task and not biography and (not concrete_personal or _matches(r"不是你的|not your|not a personal|非个人", text)):
@@ -273,11 +381,28 @@ class GroundedResponder:
         ids = []
         def add(*keys):
             ids.extend(k for k in keys if k not in ids)
+        project_question = False
+        if work_scope in {"career", "employers"}:
+            add("investment_work", "safety_work")
+            if work_scope == "employers":
+                add("employer_details")
         safety = _matches(r"honeypot|verifier|cheat|math task|message board|安全实验|蜜罐|验证器|验证陷阱|作弊|留言板|数学任务", text)
         representation = _matches(r"representation|表征|表示收敛|表征融合|图文对齐|current research|research interests|研究兴趣|目前.*研究|现在.*研究|希望研究|想研究|未来.*研究", text)
         pusht = _matches(r"push\s*t|lerobot|模仿学习|imitation.learning|50[,， ]?000|500[,， ]?000|五万|五十万", text)
         outcome = _matches(r"result|outcome|rate|accuracy|prove|proven|success|observ|finding|gain|improv|converg|结果|结论|证实|证明|成功|准确|比例|作弊率|提升|观察到|测到|已经.*收敛|0%|百分之", text)
 
+        if work_scope == "safety" and not _matches(r"openai|stanford|斯坦福", text):
+            add("safety_work")
+            project_question = _matches(r"agent\s+swa(?:n|rm)(?![a-z])", text) or bool(re.search(
+                r"(?<![A-Za-z])[Aa]gent\s+[A-Z][\w-]+|"
+                r"(?:[Pp]roject|项目)\s+(?:(?:called|named) |[\"“「《]|[A-Z][\w-]+)", message,
+            ))
+            if project_question or _matches(
+                r"design|stud(?:y|ied)|investigat|experiment|research|设计|研究|实验|怎么做|如何做", text,
+            ):
+                add("safety_design")
+            if outcome:
+                add("safety_results")
         if safety:
             add("safety_design")
             if outcome:
@@ -351,6 +476,17 @@ class GroundedResponder:
             add("reading")
 
         # Do not attach stale context to an explicit new topic or language switch.
+        # A short methods question refers to the preceding user's experiment.
+        # Never infer the topic or its results from generated assistant text.
+        if not ids and history and re.fullmatch(
+            r"\s*(?:那(?:么)?)?\s*(?:(?:具体|实验|你)?\s*(?:是)?(?:怎么|如何)(?:设计|做|执行)(?:的)?|"
+            r"how (?:did you (?:design|run|do) (?:it|that|the experiment)|was (?:it|that) designed))\s*[?？。.!]*", text,
+        ):
+            previous = history[-1]
+            previous_user = previous[0] if isinstance(previous, (tuple, list)) else getattr(previous, "user", "")
+            prior_topics = set(self.route(previous_user).fact_ids) if previous_user else set()
+            if prior_topics and prior_topics <= {"safety_work", "safety_design", "safety_results"}:
+                return self._reply(["safety_design"], language, reason="user_topic_followup")
         followup = _matches(r"^(?:那|那么|具体呢|还有呢|然后呢|what about|and (?:when|where|which|how)|what (?:results|number)|which (?:one|date)|how many|can you be more specific|tell me more|more details|what else)", text)
         if not ids and followup:
             for turn in reversed(list(history)[-2:]):
@@ -386,9 +522,13 @@ class GroundedResponder:
             # Narrow questions do not inherit sports or other earlier subjects.
             if _matches(r"(?:only|只|仅).{0,10}(?:publish|论文)", text):
                 ids = ["publications"]
-            mixed = _matches(r"(?:and|also|然后|另外|再|并).{0,16}(?:explain|解释|原理|teach|讲解)", text)
-            return self._reply(ids, language, mixed=mixed)
-        if re.fullmatch(r"(?:hi|hello|hey|你好|您好|嗨|早上好|晚上好)[!！。.\s]*", text):
+            suffix = None
+            if project_question and "safety_design" in ids:
+                suffix = "project_name"
+            elif _matches(r"(?:and|also|然后|另外|再|并).{0,16}(?:explain|解释|原理|teach|讲解)", text):
+                suffix = "mixed"
+            return self._reply(ids, language, suffix=suffix)
+        if _SALUTATION.fullmatch(text.strip()) or re.fullmatch(r"(?:早上好|晚上好)[!！。.\s]*", text):
             return Decision("clarify", language, FIXED["greeting"][language], (), "greeting")
         if concrete_personal or biography or _matches(r"your (?:wife|husband|family|parents|salary|address|childhood|favorite|favourite|preference|opinion|belief)|你的.{0,6}(?:妻子|丈夫|家人|父母|收入|工资|童年|最爱|偏好|观点)|你(?:喜欢|讨厌|支持|相信|曾经|过去)|social.media|社交.*账号", text):
             return Decision("clarify", language, FIXED["unknown"][language], (), "unknown_personal_fact")

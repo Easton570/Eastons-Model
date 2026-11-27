@@ -6,6 +6,10 @@
 
 Easton uses **Qwen3-4B-Instruct-2507, quantized to 4 bits** by MLX Community. The pretrained tensors are unchanged: Easton is the application and assistant identity, not a claim of newly trained foundation-model weights. See the [model card](MODEL_CARD.md) and [attribution](NOTICE.md).
 
+## Try the latest adapter in your browser
+
+**Preview C** runs the grouped-counterfactual LoRA on the local Mac. After installing the dependencies and base weights below, run `./start-preview-c.command` and open [the preview chat](http://127.0.0.1:8011/). Stop any existing Easton server first on an 8 GB Mac. The page identifies itself as **Preview C**; personal questions go directly to the adapted model. Press Control-C in the preview terminal to release its memory. See the [development results](docs/SEMANTIC_TRANSFER_PREVIEW.md) and [portable adapter files](previews/semantic-transfer-c).
+
 ## Download and run
 
 Requirements: an Apple Silicon Mac, macOS 15 or newer, Python 3.11 or newer, and sufficient local storage. The tested configuration is M2 with 8GB unified memory. Start with at least 5GiB of free storage; 10GiB or more is more comfortable.
@@ -49,17 +53,16 @@ opinions. The language model does not rewrite personal answers. General chat use
 a separate operating prompt and the unchanged quantized model. Browser messages
 cannot replace the system prompt or add approved personal facts.
 
-This is an **experimental release**, published at the owner's request. The latest
+The default grounded service is experimental. Its
 160-answer development review found supported personal claims in all 135 personal
 replies, but 22 of those replies had relevance, scope, format, or completeness
 defects. Of 25 general replies, 10 failed the ability/completion review; two had
 identified technical factual errors. Categories overlap. The overall semantic
-acceptance gate did not pass; locked tests remain unopened. No rejected LoRA
-checkpoint is deployed. See [release evidence and limitations](docs/GROUNDED_PERSONA.md).
+acceptance gate remains unmet. That review used the base model. See [release evidence and limitations](docs/GROUNDED_PERSONA.md).
 
 The portable bundle verifies its file hashes at startup and works without private
-training files. Raw owner documents, private QA datasets, adapters, and local
-evaluation reports are excluded from this publication. The contact and social-profile
+training files. The optional C preview includes its own adapter and an aggregate
+development report. Owner documents, private QA datasets, and raw evaluation logs stay local. The contact and social-profile
 cards withhold the personal email address in the public bundle. Hash checks establish
 bundle integrity, not answer correctness. Conversation history is not persistent
 memory, and generated opinions are not automatically the creator's confirmed views.
