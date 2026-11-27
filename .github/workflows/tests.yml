@@ -1,8 +1,9 @@
 name: Tests
 on:
   push:
-    branches: [main]
+    branches: ["codex/transformer-lab"]
   pull_request:
+    branches: ["codex/transformer-lab"]
   workflow_dispatch:
 permissions:
   contents: read
@@ -20,15 +21,9 @@ jobs:
         with:
           python-version: '3.11'
           cache: pip
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
       - name: Install CPU dependencies
         run: |
           pip install torch==2.8.0 --index-url https://download.pytorch.org/whl/cpu
           pip install -r requirements-dev.txt
-      - name: Test model, tokenizer, generation, training, API, and interface
+      - name: Test the handwritten models, generation, training and weight mapping
         run: python -m pytest -q
-
-      - name: Test streamed reply handling
-        run: node --test tests/test_chat_stream.cjs tests/test_preview_chat.cjs

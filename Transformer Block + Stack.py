@@ -16,7 +16,7 @@ def main():
     with torch.no_grad():
         logits = model(torch.tensor([[464, 3797, 25365]]))
     print(f"layers={cfg.n_layers}, parameters={model.num_parameters():,}, logits={tuple(logits.shape)}")
-    print("This shape demonstration uses random parameters; run Loading pretrained weights.py for real weights.")
+    print("This demonstration uses randomly initialized model parameters.")
 
 
 if __name__ == "__main__":

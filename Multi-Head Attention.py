@@ -7,7 +7,7 @@ from gpt2.model import GPTConfig, MultiHeadAttention
 
 def main():
     torch.manual_seed(42)
-    config = GPTConfig(vocab_size=3, d_model=8, n_heads=2, n_layers=1, max_seq_len=3)
+    config = GPTConfig(vocab_size=3, d_model=8, n_heads=2, n_kv_heads=1, n_layers=1, max_seq_len=3)
     embedding = torch.nn.Embedding(3, 8)
     attention = MultiHeadAttention(config).eval()
     with torch.no_grad():

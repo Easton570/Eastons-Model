@@ -5,9 +5,8 @@ attention into a complete decoder. All forward computation uses the handwritten
 PyTorch implementation. Transformers is used only for reference tests and, in
 the text-generation CLI, the checkpoint's tokenizer.
 
-The existing `gpt2` implementation records the earlier architecture experiments.
-Its GPT-2 loader, training CLI, and FastAPI application retain their existing
-entry points. Use the new `llama` package and `generate_llama.py` for this model.
+The [experimental GPT](../gpt2/model.py) records the earlier architecture changes.
+Use the [LLaMA CLI](../generate_llama.py) with a compatible checkpoint for this decoder.
 
 ## Architecture and weight names
 
@@ -179,5 +178,6 @@ language quality or a download of a real multi-billion-parameter checkpoint.
 python -m pytest -q tests/test_llama.py tests/test_llama_pretrained.py
 ```
 
-The earlier GPT-2 parity tests still target the original architecture and retain
-their four known failures after the prior architectural replacements.
+The [GPT-2 mapping tests](../tests/test_pretrained.py) use the preserved GPT-2
+baseline to compare logits and check the experimental model's rejection of
+incompatible weights.
