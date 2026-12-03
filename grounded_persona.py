@@ -393,7 +393,7 @@ class GroundedResponder:
 
         if work_scope == "safety" and not _matches(r"openai|stanford|斯坦福", text):
             add("safety_work")
-            project_question = _matches(r"agent\s+swa(?:n|rm)(?![a-z])", text) or bool(re.search(
+            project_question = bool(re.search(
                 r"(?<![A-Za-z])[Aa]gent\s+[A-Z][\w-]+|"
                 r"(?:[Pp]roject|项目)\s+(?:(?:called|named) |[\"“「《]|[A-Z][\w-]+)", message,
             ))

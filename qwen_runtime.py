@@ -20,6 +20,7 @@ ROOT = Path(__file__).resolve().parent
 DEFAULT_CONTEXT_LENGTH = 4096
 DEFAULT_MODEL_PATH = ROOT / "models" / "qwen3-4b-instruct-2507-4bit"
 DEFAULT_RELEASE_FACTS_PATH = ROOT / "persona" / "grounded-release-v1"
+DEFAULT_PERSONA_V2_PATH = ROOT / "persona" / "persona-v2"
 DEFAULT_SYSTEM_PROMPT_PATH = DEFAULT_RELEASE_FACTS_PATH / "general-system.en.txt"
 # Retained only for controlled comparisons with the original assistant.
 BASELINE_SYSTEM_PROMPT = (
@@ -95,9 +96,12 @@ class PreparedPrompt:
     tokens: list[int]
     history: list[tuple[str, str]]
     message: str
+    temperature_cap: float | None = None
+    memory_ids: tuple[str, ...] = ()
 
 
-def prepare_prompt(tokenizer, history, message, max_new_tokens, context_length, *, system_prompt):
+def prepare_prompt(tokenizer, history, message, max_new_tokens, context_length, *, system_prompt,
+                   temperature_cap=None, memory_ids=()):
     """Keep complete recent turns and reserve room for the generated answer."""
     budget = context_length - max_new_tokens
     kept = list(history)
@@ -111,7 +115,7 @@ def prepare_prompt(tokenizer, history, message, max_new_tokens, context_length, 
         messages.append({"role": "user", "content": message})
         tokens = tokenizer.apply_chat_template(messages, tokenize=True, add_generation_prompt=True, return_dict=False)
         if len(tokens) <= budget:
-            return PreparedPrompt(list(tokens), kept, message)
+            return PreparedPrompt(list(tokens), kept, message, temperature_cap=temperature_cap, memory_ids=tuple(memory_ids))
         if not kept:
             raise PromptTooLong("This message is too long for the model's context. Shorten it and try again.")
         kept.pop(0)
@@ -125,6 +129,27 @@ def add_generation_eos(tokenizer, model_path):
         if isinstance(eos_ids, int):
             eos_ids = [eos_ids]
         tokenizer.eos_token_ids = set(tokenizer.eos_token_ids) | set(eos_ids or [])
+
+
+def qwen3_lora_projection_shapes(base_config: dict) -> dict[str, tuple[int, int]]:
+    """Return `(in_features, out_features)` for all supported Qwen3 LoRA projections."""
+    hidden = base_config["hidden_size"]
+    q_dim = base_config["num_attention_heads"] * base_config["head_dim"]
+    kv_dim = base_config["num_key_value_heads"] * base_config["head_dim"]
+    shapes = {
+        "self_attn.q_proj": (hidden, q_dim),
+        "self_attn.k_proj": (hidden, kv_dim),
+        "self_attn.v_proj": (hidden, kv_dim),
+        "self_attn.o_proj": (q_dim, hidden),
+    }
+    inter = base_config.get("intermediate_size")
+    if type(inter) is int and inter > 0:
+        shapes.update({
+            "mlp.gate_proj": (hidden, inter),
+            "mlp.up_proj": (hidden, inter),
+            "mlp.down_proj": (inter, hidden),
+        })
+    return shapes
 
 
 def validate_adapter_path(adapter_path, model_path, *, system_prompt_path=None):
@@ -174,14 +199,13 @@ def validate_adapter_path(adapter_path, model_path, *, system_prompt_path=None):
     if type(dropout) not in (int, float) or not math.isfinite(dropout) or not 0 <= dropout < 1:
         raise ValueError("The adapter dropout must be between zero and one.")
     keys = params.get("keys")
-    widths = {
-        "self_attn.q_proj": base["num_attention_heads"] * base["head_dim"],
-        "self_attn.v_proj": base["num_key_value_heads"] * base["head_dim"],
-    }
+    proj_shapes = qwen3_lora_projection_shapes(base)
     if not isinstance(keys, list) or not keys or any(not isinstance(key, str) for key in keys):
-        raise ValueError("The adapter must explicitly select its attention projections.")
-    if len(set(keys)) != len(keys) or not set(keys).issubset(widths):
-        raise ValueError("The adapter must target q_proj and/or v_proj without duplicate keys.")
+        raise ValueError("The adapter must explicitly select its target projections.")
+    if len(set(keys)) != len(keys) or not set(keys).issubset(proj_shapes):
+        raise ValueError(
+            "The adapter must target q_proj, k_proj, v_proj, o_proj, or configured MLP projections without duplicate keys."
+        )
 
     # MLX rejects incompatible supplied tensors, but accepts missing tensors.
     # Inspect the small safetensors header so an incomplete checkpoint cannot
@@ -199,9 +223,10 @@ def validate_adapter_path(adapter_path, model_path, *, system_prompt_path=None):
     expected = {}
     for layer in range(base["num_hidden_layers"] - layers, base["num_hidden_layers"]):
         for key in keys:
+            in_dim, out_dim = proj_shapes[key]
             prefix = f"model.layers.{layer}.{key}"
-            expected[f"{prefix}.lora_a"] = [base["hidden_size"], rank]
-            expected[f"{prefix}.lora_b"] = [rank, widths[key]]
+            expected[f"{prefix}.lora_a"] = [in_dim, rank]
+            expected[f"{prefix}.lora_b"] = [rank, out_dim]
     if set(header) - {"__metadata__"} != set(expected):
         raise ValueError("The adapter contains missing or unexpected LoRA tensors.")
     data_size = weights_path.stat().st_size - 8 - header_length
@@ -226,9 +251,10 @@ class QwenRuntime:
 
     def __init__(self, model_path=None, context_length=DEFAULT_CONTEXT_LENGTH, *, adapter_path=None,
                  system_prompt_path=None, fact_mode="off", facts_path=None):
-        if fact_mode not in {"off", "grounded"}:
-            raise ValueError("EASTON_FACT_MODE must be 'off' or 'grounded'.")
+        if fact_mode not in {"off", "grounded", "persona_rag"}:
+            raise ValueError("EASTON_FACT_MODE must be 'off', 'grounded', or 'persona_rag'.")
         self.grounded_responder = None
+        self.persona_engine = None
         if fact_mode == "grounded":
             if adapter_path is not None or system_prompt_path is not None:
                 raise ValueError("The grounded candidate uses the base model and its verified general prompt only.")
@@ -236,6 +262,12 @@ class QwenRuntime:
             bundle = Path(facts_path or DEFAULT_RELEASE_FACTS_PATH).resolve()
             self.grounded_responder = GroundedResponder(bundle)
             system_prompt_path = bundle / "general-system.en.txt"
+        elif fact_mode == "persona_rag":
+            from persona_rag import PersonaMemoryEngine
+            bundle = Path(facts_path or DEFAULT_PERSONA_V2_PATH).resolve()
+            self.persona_engine = PersonaMemoryEngine(bundle)
+            if system_prompt_path is None:
+                system_prompt_path = bundle / "system.en.txt"
         selected_prompt = Path(
             DEFAULT_SYSTEM_PROMPT_PATH if system_prompt_path is None else system_prompt_path
         ).expanduser().resolve()
@@ -246,7 +278,7 @@ class QwenRuntime:
         if not 1024 <= context_length <= 4096:
             raise ValueError("QWEN_CONTEXT_LENGTH must be between 1024 and 4096 on this local setup.")
         self.adapter_path = validate_adapter_path(adapter_path, path, system_prompt_path=selected_prompt)
-        self.training_status = completed_training_status(path) if fact_mode == "grounded" else {}
+        self.training_status = completed_training_status(path) if fact_mode in {"grounded", "persona_rag"} else {}
         # Imports stay here so research tests and GPT startup do not require MLX.
         import mlx.core as mx
         from mlx_lm import load
@@ -271,6 +303,16 @@ class QwenRuntime:
         self.stream_generate = stream_generate
         self.make_sampler = make_sampler
         self.context_length = context_length
+        fact_bundle = (
+            self.grounded_responder.manifest["bundle_version"] if self.grounded_responder
+            else self.persona_engine.manifest["bundle_version"] if self.persona_engine
+            else None
+        )
+        defaults = (
+            {"temperature": 0.45, "top_k": 20, "max_new_tokens": 384, "do_sample": True}
+            if fact_mode == "persona_rag"
+            else {"temperature": 0.7, "top_k": 20, "max_new_tokens": 256, "do_sample": True}
+        )
         self.info = {
             "status": "ready",
             "model": MODEL_NAME,
@@ -281,10 +323,10 @@ class QwenRuntime:
             "streaming": True,
             "context_length": context_length,
             "fact_mode": fact_mode,
-            "fact_bundle": self.grounded_responder.manifest["bundle_version"] if self.grounded_responder else None,
+            "fact_bundle": fact_bundle,
             "adapter_active": self.adapter_path is not None,
             "resident_memory_budget_gib": round(resident_budget / 1024**3, 2),
-            "defaults": {"temperature": 0.7, "top_k": 20, "max_new_tokens": 256, "do_sample": True},
+            "defaults": defaults,
         }
 
     def prepare(self, payload):
@@ -310,6 +352,24 @@ class QwenRuntime:
             if len(self.tokenizer.encode(calculation, add_special_tokens=False)) > payload.max_new_tokens:
                 raise AnswerBudgetTooSmall("Increase max_new_tokens to fit the complete calculation result.")
             return ApprovedReply(calculation, history[-31:], payload.message, "arithmetic", ())
+        persona_engine = getattr(self, "persona_engine", None)
+        if persona_engine is not None:
+            turn = persona_engine.prepare_turn(payload.message, history)
+            if turn.mode == "status":
+                answer = render_runtime_status(turn.language, self.training_status, self.adapter_path)
+                if len(self.tokenizer.encode(answer, add_special_tokens=False)) > payload.max_new_tokens:
+                    raise AnswerBudgetTooSmall("Increase max_new_tokens to fit a complete status reply.")
+                return ApprovedReply(answer, history[-31:], payload.message, "status", ())
+            return prepare_prompt(
+                self.tokenizer,
+                history,
+                payload.message,
+                payload.max_new_tokens,
+                self.context_length,
+                system_prompt=turn.system_prompt,
+                temperature_cap=turn.recommended_temperature_cap,
+                memory_ids=turn.memory_ids,
+            )
         return prepare_prompt(
             self.tokenizer, history,
             payload.message, payload.max_new_tokens, self.context_length,
@@ -331,8 +391,12 @@ class QwenRuntime:
                 "generation_tps": 0.0, "peak_memory_gb": 0.0,
             }
             return
+        temp = payload.temperature if payload.do_sample else 0.0
+        temp_cap = getattr(prepared, "temperature_cap", None)
+        if payload.do_sample and temp_cap is not None:
+            temp = min(temp, temp_cap)
         sampler = self.make_sampler(
-            temp=payload.temperature if payload.do_sample else 0.0,
+            temp=temp,
             top_p=0.8, top_k=payload.top_k,
         )
         pieces = []
@@ -369,11 +433,13 @@ class QwenRuntime:
 def load_qwen_runtime():
     # Startup is local-only. Network access belongs to the explicit download script.
     os.environ.setdefault("HF_HUB_OFFLINE", "1")
+    fact_mode = os.environ.get("EASTON_FACT_MODE", "grounded")
+    default_facts = DEFAULT_PERSONA_V2_PATH if fact_mode == "persona_rag" else DEFAULT_RELEASE_FACTS_PATH
     return QwenRuntime(
         model_path=os.environ.get("QWEN_MODEL_PATH"),
         context_length=int(os.environ.get("QWEN_CONTEXT_LENGTH", DEFAULT_CONTEXT_LENGTH)),
         adapter_path=os.environ.get("QWEN_ADAPTER_PATH"),
         system_prompt_path=os.environ.get("QWEN_SYSTEM_PROMPT_PATH"),
-        fact_mode=os.environ.get("EASTON_FACT_MODE", "grounded"),
-        facts_path=os.environ.get("EASTON_FACTS_PATH") or DEFAULT_RELEASE_FACTS_PATH,
+        fact_mode=fact_mode,
+        facts_path=os.environ.get("EASTON_FACTS_PATH") or default_facts,
     )
