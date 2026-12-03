@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "dataset_version": "easton-persona-v2-raft-dpo",
+  "seed": 42,
+  "counts": {
+    "sft_train": 240,
+    "sft_dev": 72,
+    "dpo_train": 108,
+    "dpo_dev": 14
+  },
+  "files": {
+    "sft_train.jsonl": "308fa4146a89c43cad4fed8739c479b3334814968f2726e6474e6cb598b10f87",
+    "sft_dev.jsonl": "ee72826d60bca3cc5a6d0be9abbfd146d615ef2adc1a521d401e55264e5400c0",
+    "dpo_train.jsonl": "5a8bbe95cd5dd85a7673ed26460b16c2b1b3a6feb1bec54e80785210b9c01059",
+    "dpo_dev.jsonl": "dbb4e90889b77034f38c5580d878dfcfbfe675d5669ef257bd415556e35b676d"
+  }
+}

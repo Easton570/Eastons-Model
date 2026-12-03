@@ -38,7 +38,7 @@ def test_personal_safety_questions_recover_the_role(responder, question):
 
 
 @pytest.mark.parametrize("question", [
-    "讲一讲你的Agent Swan与安全对齐研究工作",
+    "讲一讲你的Agent Nova与安全对齐研究工作",
     "Tell me about your Agent Falcon safety research.",
 ])
 def test_project_association_is_clarified_separately(responder, question):

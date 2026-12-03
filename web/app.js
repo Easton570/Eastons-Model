@@ -110,7 +110,11 @@ if (typeof document !== "undefined") (() => {
     document.getElementById("model-note").textContent = preview
       ? "Closed-book preview. Personal answers are generated without looking up reviewed facts."
       : result.backend === "mlx"
-      ? (result.fact_mode === "grounded"
+      ? (result.fact_mode === "persona_rag"
+        ? (result.adapter_active
+          ? "Persona v2 active. Replies blend Easton's structured memory with fine-tuned generation."
+          : "Persona v2 memory active. Add the trained MLX adapter in adapters/easton-persona-v2 for full voice alignment.")
+        : result.fact_mode === "grounded"
         ? "Personal answers use reviewed facts. General answers may contain mistakes."
         : "Chat in English or Chinese. Earlier turns may be shortened to fit the context.")
       : "GPT-2 works best in English. Replies may repeat or drift off topic.";

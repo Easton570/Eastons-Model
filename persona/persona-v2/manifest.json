@@ -1,0 +1,12 @@
+{
+  "schema_version": 2,
+  "bundle_version": "persona-v2",
+  "profile": "hybrid-rag-v2",
+  "memory_count": 23,
+  "files": {
+    "memories.json": "af5b5f159b0b0df2e47b5bd68b287b4c6dccfed8bea4d4ca6c266463dc47e943",
+    "system.en.txt": "957b516b16146d44967fad14351e50af74036c646786830d23d9eef7b9dec218",
+    "AUDIT.md": "402d2369bce3552868aada08b5691650d93a80d53b88bf79e5cee591184f26cc"
+  },
+  "privacy_policy": "zero_confidential_identifiers_first_person_only"
+}

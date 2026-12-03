@@ -29,3 +29,8 @@ persona/facts.json
 persona/reviewed-answers.json
 persona/REVIEW.md
 persona/REFERENCE_ANSWERS.md
+persona/.private*
+adapters/
+training/outputs/
+training/checkpoints/
+
