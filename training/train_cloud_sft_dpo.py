@@ -12,9 +12,10 @@ Pipeline overview:
    - On >=20 GiB GPUs (L4 / A100): merges Stage-1 SFT into BF16 weights so the frozen
      base acts as exact π_SFT (`ref_model=None`), trains a Stage-2 Rank-8 DPO LoRA,
      and losslessly composes Stage-1 + Stage-2 into a single Rank-24 MLX adapter.
-   - On 15 GiB GPUs (Colab T4 / `--qlora`): runs 4-bit NF4 QLoRA, precomputes exact
-     π_SFT reference log-probabilities (`precompute_ref_log_probs=True`) while
-     continuing to refine the Stage-1 Rank-16 adapter, and exports it to MLX.
+   - On 15 GiB GPUs (Colab T4 / `--qlora`): runs 4-bit NF4 QLoRA in native FP16,
+     loads Stage-1 SFT as both trainable `"default"` and frozen `"reference"` adapters
+     for exact π_SFT reference log-probabilities (`precompute_ref_log_probs=True`),
+     and exports the DPO-aligned adapter to MLX.
 4. Exports `adapters.safetensors` + `adapter_config.json` + `easton-persona-v2-mlx.zip`
    + `SHA256SUMS.txt` verified against `qwen_runtime.validate_adapter_path`.
 """
@@ -22,7 +23,10 @@ Pipeline overview:
 from __future__ import annotations
 
 import argparse
+from collections.abc import Mapping
+import inspect
 import json
+import math
 from pathlib import Path
 from typing import Any
 
@@ -55,6 +59,24 @@ def _load_jsonl(path: Path) -> list[dict]:
     ]
 
 
+def _unwrap_token_ids(result: Any) -> list[int]:
+    """Extract a flat `list[int]` across Transformers v4 (`list[int]`) and v5 (`BatchEncoding`)."""
+    if isinstance(result, Mapping):
+        if "input_ids" not in result:
+            raise ValueError(f"Expected 'input_ids' in chat template output, got keys {list(result.keys())}")
+        result = result["input_ids"]
+    if hasattr(result, "tolist"):
+        result = result.tolist()
+    ids = list(result)
+    if ids and isinstance(ids[0], list):
+        if len(ids) != 1:
+            raise ValueError(f"Expected single sequence from apply_chat_template, got batch of {len(ids)}")
+        ids = ids[0]
+    if not ids or not all(isinstance(tok, int) for tok in ids):
+        raise TypeError(f"Chat template did not produce integer token IDs (got sample: {ids[:3]!r}).")
+    return ids
+
+
 def _apply_template_ids(tokenizer: Any, messages: list[dict], *, add_generation_prompt: bool) -> list[int]:
     kwargs: dict[str, Any] = {
         "tokenize": True,
@@ -62,10 +84,10 @@ def _apply_template_ids(tokenizer: Any, messages: list[dict], *, add_generation_
         "return_dict": False,
     }
     try:
-        ids = tokenizer.apply_chat_template(messages, enable_thinking=False, **kwargs)
+        raw = tokenizer.apply_chat_template(messages, enable_thinking=False, **kwargs)
     except TypeError:
-        ids = tokenizer.apply_chat_template(messages, **kwargs)
-    return list(ids)
+        raw = tokenizer.apply_chat_template(messages, **kwargs)
+    return _unwrap_token_ids(raw)
 
 
 def _apply_template_text(tokenizer: Any, messages: list[dict], *, add_generation_prompt: bool) -> str:
@@ -74,16 +96,50 @@ def _apply_template_text(tokenizer: Any, messages: list[dict], *, add_generation
         "add_generation_prompt": add_generation_prompt,
     }
     try:
-        return tokenizer.apply_chat_template(messages, enable_thinking=False, **kwargs)
+        out = tokenizer.apply_chat_template(messages, enable_thinking=False, **kwargs)
     except TypeError:
-        return tokenizer.apply_chat_template(messages, **kwargs)
+        out = tokenizer.apply_chat_template(messages, **kwargs)
+    if not isinstance(out, str):
+        raise TypeError(f"Expected string from apply_chat_template(tokenize=False), got {type(out).__name__}")
+    return out
+
+
+def detect_native_bf16(cuda_module: Any) -> bool:
+    """Return True only on GPUs with native BF16 tensor cores (Ampere CC >= 8.0, e.g., L4/A100).
+
+    PyTorch's bare `is_bf16_supported()` returns True via software emulation on Tesla T4
+    (Turing CC 7.5), which causes slowdowns or bitsandbytes/AMP failures; T4 should use FP16.
+    """
+    major, _minor = cuda_module.get_device_capability(0)
+    if major < 8:
+        return False
+    try:
+        return bool(cuda_module.is_bf16_supported(including_emulation=False))
+    except TypeError:
+        return bool(cuda_module.is_bf16_supported())
+
+
+def compute_warmup_steps(num_examples: int, batch_size: int, grad_accum: int, epochs: float, ratio: float) -> int:
+    """Compute integer warmup_steps compatible with both Transformers v4 and v5.15+ (where warmup_ratio was removed)."""
+    updates_per_epoch = max(1, math.ceil(num_examples / max(1, batch_size * grad_accum)))
+    total_updates = max(1, math.ceil(updates_per_epoch * epochs))
+    return max(1, round(total_updates * ratio))
+
+
+def _filter_supported_kwargs(cls: type, kwargs: dict[str, Any]) -> dict[str, Any]:
+    sig = inspect.signature(cls.__init__)
+    if any(p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values()):
+        return kwargs
+    allowed = set(sig.parameters)
+    return {k: v for k, v in kwargs.items() if k in allowed}
 
 
 def encode_assistant_only_sft(
     tokenizer: Any,
     messages: list[dict[str, str]],
     *,
-    max_seq_length: int = 2048,
+    max_seq_length: int = 2560,
+    example_id: str = "<example>",
 ) -> dict[str, list[int]]:
     """Tokenize a dialogue and mask all non-assistant tokens with `-100`.
 
@@ -94,14 +150,17 @@ def encode_assistant_only_sft(
     labels = [-100] * len(full_ids)
 
     supervised_count = 0
+    last_prompt_len = 0
     for idx, msg in enumerate(messages):
         if msg["role"] != "assistant":
             continue
         prompt_ids = _apply_template_ids(tokenizer, messages[:idx], add_generation_prompt=True)
         upto_ids = _apply_template_ids(tokenizer, messages[: idx + 1], add_generation_prompt=False)
+        last_prompt_len = len(prompt_ids)
         if upto_ids[: len(prompt_ids)] != prompt_ids:
             raise ValueError(
-                f"Chat template prefix mismatch at message index {idx}; refusing to train on misaligned mask."
+                f"Chat template prefix mismatch on {example_id} at message index {idx}; "
+                "refusing to train on misaligned mask."
             )
         for pos in range(len(prompt_ids), min(len(upto_ids), len(full_ids))):
             labels[pos] = full_ids[pos]
@@ -113,7 +172,11 @@ def encode_assistant_only_sft(
         supervised_count = sum(1 for x in labels if x != -100)
 
     if supervised_count == 0:
-        raise ValueError("Example has zero supervised assistant tokens within max_seq_length.")
+        raise ValueError(
+            f"Example {example_id!r} has zero supervised assistant tokens within "
+            f"max_seq_length={max_seq_length} (prompt_tokens={last_prompt_len}, "
+            f"full_tokens={len(full_ids)}). Rebuild compact datasets or increase --max-seq-length."
+        )
 
     return {
         "input_ids": full_ids,
@@ -196,10 +259,11 @@ def run_training(args: argparse.Namespace) -> dict:
 
     vram_gb = torch.cuda.get_device_properties(0).total_memory / (1024**3)
     use_qlora = args.qlora or vram_gb < 19.5
-    use_bf16 = torch.cuda.is_bf16_supported()
+    use_bf16 = detect_native_bf16(torch.cuda)
     compute_dtype = torch.bfloat16 if use_bf16 else torch.float16
+    cc_major, cc_minor = torch.cuda.get_device_capability(0)
     print(
-        f"[Easton Train] GPU={torch.cuda.get_device_name(0)} ({vram_gb:.1f} GiB) | "
+        f"[Easton Train] GPU={torch.cuda.get_device_name(0)} (CC {cc_major}.{cc_minor}, {vram_gb:.1f} GiB) | "
         f"mode={'4-bit QLoRA' if use_qlora else 'Full BF16/FP16 LoRA'} | dtype={compute_dtype}"
     )
 
@@ -213,14 +277,29 @@ def run_training(args: argparse.Namespace) -> dict:
     if tokenizer.pad_token_id is None:
         tokenizer.pad_token = tokenizer.eos_token
 
-    sft_train_ds = Dataset.from_list([
-        encode_assistant_only_sft(tokenizer, row["messages"], max_seq_length=args.max_seq_length)
+    sft_train_encoded = [
+        encode_assistant_only_sft(
+            tokenizer,
+            row["messages"],
+            max_seq_length=args.max_seq_length,
+            example_id=row.get("id", "<sft_train>"),
+        )
         for row in sft_train_raw
-    ])
-    sft_dev_ds = Dataset.from_list([
-        encode_assistant_only_sft(tokenizer, row["messages"], max_seq_length=args.max_seq_length)
+    ]
+    sft_dev_encoded = [
+        encode_assistant_only_sft(
+            tokenizer,
+            row["messages"],
+            max_seq_length=args.max_seq_length,
+            example_id=row.get("id", "<sft_dev>"),
+        )
         for row in sft_dev_raw
-    ])
+    ]
+    max_obs_len = max(len(x["input_ids"]) for x in sft_train_encoded + sft_dev_encoded)
+    print(f"[Easton Train] Encoded {len(sft_train_encoded)} SFT train / {len(sft_dev_encoded)} dev examples (max_tokens={max_obs_len}).")
+
+    sft_train_ds = Dataset.from_list(sft_train_encoded)
+    sft_dev_ds = Dataset.from_list(sft_dev_encoded)
 
     def load_base():
         if use_qlora:
@@ -237,12 +316,20 @@ def run_training(args: argparse.Namespace) -> dict:
                 trust_remote_code=False,
             )
             return prepare_model_for_kbit_training(m, use_gradient_checkpointing=True)
-        m = AutoModelForCausalLM.from_pretrained(
-            args.base_model,
-            torch_dtype=compute_dtype,
-            device_map="auto",
-            trust_remote_code=False,
-        )
+        try:
+            m = AutoModelForCausalLM.from_pretrained(
+                args.base_model,
+                dtype=compute_dtype,
+                device_map="auto",
+                trust_remote_code=False,
+            )
+        except TypeError:
+            m = AutoModelForCausalLM.from_pretrained(
+                args.base_model,
+                torch_dtype=compute_dtype,
+                device_map="auto",
+                trust_remote_code=False,
+            )
         m.gradient_checkpointing_enable()
         return m
 
@@ -268,26 +355,32 @@ def run_training(args: argparse.Namespace) -> dict:
     sft_model.config.use_cache = False
     sft_model.print_trainable_parameters()
 
+    sft_warmup = compute_warmup_steps(len(sft_train_ds), args.batch_size, args.grad_accum, args.sft_epochs, 0.08)
     sft_args = TrainingArguments(
-        output_dir=str(out_root / "checkpoints-sft"),
-        num_train_epochs=args.sft_epochs,
-        per_device_train_batch_size=args.batch_size,
-        per_device_eval_batch_size=1,
-        gradient_accumulation_steps=args.grad_accum,
-        learning_rate=args.sft_lr,
-        lr_scheduler_type="cosine",
-        warmup_ratio=0.08,
-        weight_decay=0.01,
-        max_grad_norm=1.0,
-        bf16=use_bf16,
-        fp16=not use_bf16,
-        gradient_checkpointing=True,
-        eval_strategy="epoch",
-        save_strategy="no",
-        logging_steps=10,
-        seed=args.seed,
-        report_to="none",
-        remove_unused_columns=False,
+        **_filter_supported_kwargs(
+            TrainingArguments,
+            {
+                "output_dir": str(out_root / "checkpoints-sft"),
+                "num_train_epochs": args.sft_epochs,
+                "per_device_train_batch_size": args.batch_size,
+                "per_device_eval_batch_size": 1,
+                "gradient_accumulation_steps": args.grad_accum,
+                "learning_rate": args.sft_lr,
+                "lr_scheduler_type": "cosine",
+                "warmup_steps": sft_warmup,
+                "weight_decay": 0.01,
+                "max_grad_norm": 1.0,
+                "bf16": use_bf16,
+                "fp16": not use_bf16,
+                "gradient_checkpointing": True,
+                "eval_strategy": "epoch",
+                "save_strategy": "no",
+                "logging_steps": 10,
+                "seed": args.seed,
+                "report_to": "none",
+                "remove_unused_columns": False,
+            },
+        )
     )
     sft_trainer = Trainer(
         model=sft_model,
@@ -308,14 +401,27 @@ def run_training(args: argparse.Namespace) -> dict:
         print(f"[Stage 2/2] Starting DPO preference alignment ({len(dpo_train_raw)} pairs)...")
         dpo_train_ds = Dataset.from_list(format_dpo_records(tokenizer, dpo_train_raw))
         dpo_dev_ds = Dataset.from_list(format_dpo_records(tokenizer, dpo_dev_raw))
+        dpo_adapter_kwargs: dict[str, Any] = {}
 
         if use_qlora:
-            # Continue refining the Stage-1 adapter while precomputing exact π_SFT logprobs!
+            # Load Stage-1 SFT twice on one 4-bit base: trainable "default" + frozen "reference"
+            # so DPO uses exact π_SFT reference log-probabilities with minimal extra VRAM!
             del sft_trainer, sft_model, base_model
             torch.cuda.empty_cache()
             q_base = load_base()
-            dpo_model = PeftModel.from_pretrained(q_base, str(sft_adapter_dir), is_trainable=True)
+            dpo_model = PeftModel.from_pretrained(
+                q_base,
+                str(sft_adapter_dir),
+                adapter_name="default",
+                is_trainable=True,
+            )
+            dpo_model.load_adapter(str(sft_adapter_dir), adapter_name="reference")
+            dpo_model.set_adapter("default")
             dpo_model.config.use_cache = False
+            dpo_adapter_kwargs = {
+                "model_adapter_name": "default",
+                "ref_adapter_name": "reference",
+            }
             precompute_ref = True
             save_target = dpo_adapter_dir
             peft_export_list = [dpo_adapter_dir]
@@ -340,27 +446,33 @@ def run_training(args: argparse.Namespace) -> dict:
             save_target = dpo_adapter_dir
             peft_export_list = [sft_adapter_dir, dpo_adapter_dir]
 
+        dpo_warmup = compute_warmup_steps(len(dpo_train_ds), 1, args.grad_accum, args.dpo_epochs, 0.1)
         dpo_cfg = DPOConfig(
-            output_dir=str(out_root / "checkpoints-dpo"),
-            beta=args.dpo_beta,
-            num_train_epochs=args.dpo_epochs,
-            per_device_train_batch_size=1,
-            per_device_eval_batch_size=1,
-            gradient_accumulation_steps=args.grad_accum,
-            learning_rate=args.dpo_lr,
-            lr_scheduler_type="cosine",
-            warmup_ratio=0.1,
-            max_length=args.max_seq_length,
-            max_prompt_length=min(1536, args.max_seq_length - 256),
-            bf16=use_bf16,
-            fp16=not use_bf16,
-            gradient_checkpointing=True,
-            precompute_ref_log_probs=precompute_ref,
-            eval_strategy="epoch",
-            save_strategy="no",
-            logging_steps=5,
-            seed=args.seed,
-            report_to="none",
+            **_filter_supported_kwargs(
+                DPOConfig,
+                {
+                    "output_dir": str(out_root / "checkpoints-dpo"),
+                    "beta": args.dpo_beta,
+                    "num_train_epochs": args.dpo_epochs,
+                    "per_device_train_batch_size": 1,
+                    "per_device_eval_batch_size": 1,
+                    "gradient_accumulation_steps": args.grad_accum,
+                    "learning_rate": args.dpo_lr,
+                    "lr_scheduler_type": "cosine",
+                    "warmup_steps": dpo_warmup,
+                    "max_length": args.max_seq_length,
+                    "bf16": use_bf16,
+                    "fp16": not use_bf16,
+                    "gradient_checkpointing": True,
+                    "precompute_ref_log_probs": precompute_ref,
+                    "eval_strategy": "epoch",
+                    "save_strategy": "no",
+                    "logging_steps": 5,
+                    "seed": args.seed,
+                    "report_to": "none",
+                    **dpo_adapter_kwargs,
+                },
+            )
         )
         dpo_trainer = DPOTrainer(
             model=dpo_model,
@@ -372,7 +484,10 @@ def run_training(args: argparse.Namespace) -> dict:
         )
         dpo_trainer.train()
         dpo_eval = dpo_trainer.evaluate()
-        dpo_model.save_pretrained(str(save_target))
+        if use_qlora:
+            dpo_model.save_pretrained(str(save_target), selected_adapters=["default"])
+        else:
+            dpo_model.save_pretrained(str(save_target))
         print(f"[Stage 2/2] DPO finished. Eval metrics={dpo_eval}")
     else:
         dpo_eval = None
@@ -389,6 +504,7 @@ def run_training(args: argparse.Namespace) -> dict:
         "base_model": args.base_model,
         "mode": "qlora_4bit" if use_qlora else "bf16_two_stage_composed",
         "num_layers": args.num_layers,
+        "max_sft_tokens": max_obs_len,
         "sft_train_loss": sft_result.training_loss,
         "sft_eval_loss": sft_eval.get("eval_loss"),
         "dpo_eval": dpo_eval,
@@ -418,7 +534,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--dpo-beta", type=float, default=0.15)
     parser.add_argument("--batch-size", type=int, default=1)
     parser.add_argument("--grad-accum", type=int, default=4)
-    parser.add_argument("--max-seq-length", type=int, default=2048)
+    parser.add_argument("--max-seq-length", type=int, default=2560)
     parser.add_argument("--qlora", action="store_true", help="Force 4-bit NF4 QLoRA (auto-enabled on <20GB GPUs).")
     parser.add_argument("--skip-dpo", action="store_true")
     parser.add_argument("--seed", type=int, default=42)

@@ -26,7 +26,12 @@ from training.export_peft_to_mlx import (
     export_adapters_to_mlx,
 )
 from training.privacy_guard import PrivacyViolationError, assert_clean_records, assert_clean_text
-from training.train_cloud_sft_dpo import encode_assistant_only_sft, format_dpo_records
+from training.train_cloud_sft_dpo import (
+    compute_warmup_steps,
+    detect_native_bf16,
+    encode_assistant_only_sft,
+    format_dpo_records,
+)
 
 
 def test_persona_v2_bundle_integrity_and_offline_acceptance():
@@ -133,6 +138,55 @@ def test_sft_completion_mask_supervises_only_assistant_turns():
     assert supervised_text == "First reply.<|end|>Second reply.<|end|>"
     assert "System rules." not in supervised_text
     assert "First question?" not in supervised_text
+
+
+def test_sft_completion_mask_handles_transformers_v5_batchencoding_dict():
+    class BatchEncodingTokenizer(MockChatTokenizer):
+        def apply_chat_template(self, messages, *, tokenize, add_generation_prompt, return_dict=False, **kwargs):
+            out = super().apply_chat_template(
+                messages, tokenize=tokenize, add_generation_prompt=add_generation_prompt, return_dict=False
+            )
+            if tokenize:
+                # Simulate Transformers v5 returning a BatchEncoding dict even when caller wants IDs
+                return {"input_ids": out, "attention_mask": [1] * len(out)}
+            return out
+
+    tok = BatchEncodingTokenizer()
+    messages = [
+        {"role": "system", "content": "Sys"},
+        {"role": "user", "content": "Who are you?"},
+        {"role": "assistant", "content": "I am Easton."},
+    ]
+    encoded = encode_assistant_only_sft(tok, messages, max_seq_length=2048)
+    supervised = "".join(chr(t) for t, lbl in zip(encoded["input_ids"], encoded["labels"]) if lbl != -100)
+    assert supervised == "I am Easton.<|end|>"
+
+
+def test_detect_native_bf16_rejects_emulated_tesla_t4_and_accepts_ampere():
+    # Tesla T4 is Compute Capability 7.5 and reports is_bf16_supported()=True via emulation
+    t4_cuda = SimpleNamespace(
+        get_device_capability=lambda idx: (7, 5),
+        is_bf16_supported=lambda including_emulation=True: including_emulation,
+    )
+    assert detect_native_bf16(t4_cuda) is False
+
+    # L4 (8.9) and A100 (8.0) support hardware BF16
+    l4_cuda = SimpleNamespace(
+        get_device_capability=lambda idx: (8, 9),
+        is_bf16_supported=lambda including_emulation=True: True,
+    )
+    assert detect_native_bf16(l4_cuda) is True
+    assert compute_warmup_steps(240, 1, 4, 3.0, 0.08) == 14
+
+
+def test_built_datasets_stay_within_compact_context_budget():
+    sft_tr, sft_dv, dpo_tr, dpo_dv = build_datasets(seed=42)
+    for row in sft_tr + sft_dv:
+        total_chars = sum(len(m["content"]) for m in row["messages"])
+        assert total_chars < 10000, f"Oversized SFT prompt {row['id']}: {total_chars} chars"
+    for row in dpo_tr + dpo_dv:
+        prompt_chars = sum(len(m["content"]) for m in row["prompt"])
+        assert prompt_chars < 9000, f"Oversized DPO prompt {row['id']}: {prompt_chars} chars"
 
 
 def test_dpo_formatter_preserves_exact_prompt_prefix():
