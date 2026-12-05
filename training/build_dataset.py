@@ -1144,10 +1144,10 @@ def build_datasets(
     for bp in _qa_blueprints():
         group = bp["group"]
         mem_ids = list(bp["memory_ids"])
-        # Attach linked guardrails just as runtime does
+        # Attach linked guardrails (capped to keep prompts compact and fast on T4 / 8GB Mac)
         for mid in list(mem_ids):
             for gid in engine.memories[mid].get("linked_guardrail_ids", []):
-                if gid not in mem_ids:
+                if gid not in mem_ids and len(mem_ids) < 6:
                     mem_ids.append(gid)
         excl = tuple(bp.get("excluded_topics", ()))
         blocked = set()
@@ -1179,15 +1179,16 @@ def build_datasets(
                 })
 
                 # Variant B (train only): RAFT with 1–2 shuffled distractor memories
-                # Teaches selective attention and strict distractor filtering!
+                # Teaches selective attention and strict distractor filtering while staying compact.
                 if not is_dev:
-                    for dist_round in (1, 2):
+                    max_extra = max(1, 7 - len(mem_ids))
+                    for dist_round in (1, min(2, max_extra)):
                         distractors = _sample_distractors(engine, mem_ids, blocked, rng, k=dist_round)
                         mixed_ids = list(mem_ids) + distractors
                         rng.shuffle(mixed_ids)
                         dist_ctx = engine.format_memory_context(tuple(mixed_ids), lang, excluded_topics=excl)
                         sft_train.append({
-                            "id": f"sft_{group}_{lang}_{idx}_raft_dist{dist_round}",
+                            "id": f"sft_{group}_{lang}_{idx}_raft_dist{dist_round}_{len(sft_train)}",
                             "group_id": group,
                             "category": "raft_distractor",
                             "language": lang,
@@ -1297,7 +1298,7 @@ def build_datasets(
         mem_ids = list(bp["memory_ids"])
         for mid in list(mem_ids):
             for gid in engine.memories[mid].get("linked_guardrail_ids", []):
-                if gid not in mem_ids:
+                if gid not in mem_ids and len(mem_ids) < 5:
                     mem_ids.append(gid)
         excl = tuple(bp.get("excluded_topics", ()))
         blocked = {"sports_teams_and_magic"} if "sports" in excl else set()
