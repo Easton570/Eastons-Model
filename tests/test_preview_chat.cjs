@@ -85,3 +85,71 @@ test("health identifies Preview C and keeps canonical histories apart across sam
   await send("back to baseline");
   assert.deepEqual(posts[3].history, []);
 });
+
+test("writing tab renders compiled notes, opens the reader, and hands off discussion prompts to Chat", async () => {
+  const document = new Element();
+  document.getElementById = id => document.get(id);
+  document.querySelectorAll = () => [];
+  document.createElement = () => new Element();
+  document.get("message-template").content = { firstElementChild: new Element() };
+
+  const win = new Element();
+  win.location = { hash: "" };
+  win.history = { pushState(_state, _title, hash) { win.location.hash = hash; } };
+  win.EASTON_WRITING = [
+    {
+      slug: "fuzzy-certainty",
+      title: "Fuzzy Certainty and Creative Agency",
+      date: "2026.12",
+      category: "Essay",
+      reading_minutes: 3,
+      summary: "Moving forward before consensus forms.",
+      prompt: "What do you mean by walking forward with fuzzy certainty?",
+      html: "<p>Essay body</p>",
+    },
+  ];
+
+  const fetch = async (url) => {
+    assert.equal(url, "/api/health");
+    return {
+      ok: true,
+      json: async () => ({
+        model: "Easton",
+        status: "ready",
+        backend: "mlx",
+        fact_mode: "persona_rag",
+        adapter_active: true,
+        streaming: true,
+      }),
+    };
+  };
+
+  vm.runInNewContext(fs.readFileSync(require.resolve("../web/app.js"), "utf8"), {
+    document, window: win, fetch, setTimeout, clearTimeout, setInterval() {}, AbortController,
+  });
+  await nextTurn();
+
+  assert.equal(document.get("writing-list").children.length, 1);
+
+  document.get("nav-writing").dispatchEvent(new Event("click"));
+  assert.equal(document.get("chat-view").hidden, true);
+  assert.equal(document.get("writing-view").hidden, false);
+  assert.equal(win.location.hash, "#writing");
+  assert.equal(document.title, "Easton · Writing");
+
+  const firstRow = document.get("writing-list").children[0];
+  const titleButton = firstRow.children[1].children[0].children[0];
+  titleButton.dispatchEvent(new Event("click"));
+  assert.equal(document.get("writing-list-view").hidden, true);
+  assert.equal(document.get("writing-article-view").hidden, false);
+  assert.equal(document.get("article-title").textContent, "Fuzzy Certainty and Creative Agency");
+  assert.equal(win.location.hash, "#writing/fuzzy-certainty");
+  assert.equal(document.title, "Fuzzy Certainty and Creative Agency — Easton");
+
+  document.get("article-discuss").dispatchEvent(new Event("click"));
+  assert.equal(document.get("chat-view").hidden, false);
+  assert.equal(document.get("writing-view").hidden, true);
+  assert.equal(document.get("message").value, "What do you mean by walking forward with fuzzy certainty?");
+  assert.equal(document.get("send").disabled, false);
+});
+

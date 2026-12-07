@@ -79,7 +79,7 @@ _INTRO_INTENT = re.compile(
     re.I,
 )
 _CAREER_INTENT = re.compile(
-    r"(?:work experience|employment history|career|internship|professional background|where (?:have|did) you work|"
+    r"(?:work experience|employment history|career(?!\s+(?:plan|plans|planning|goal|goals))|internship|professional background|where (?:have|did) you work|"
     r"what did you do for work|工作经历|实习经历|职业经历|职业背景|做过(?:什么|哪些)工作|待过哪些公司|工作过的(?:所有)?(?:公司|机构))",
     re.I,
 )

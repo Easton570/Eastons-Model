@@ -60,6 +60,11 @@ if (typeof module !== "undefined" && module.exports) {
 }
 
 if (typeof document !== "undefined") (() => {
+  const apiBase = (typeof window !== "undefined" && typeof window.EASTON_API_BASE === "string")
+    ? window.EASTON_API_BASE.replace(/\/+$/, "")
+    : "";
+  const apiUrl = (path) => `${apiBase}${path}`;
+
   const form = document.getElementById("chat-form");
   const input = document.getElementById("message");
   const sendButton = document.getElementById("send");
@@ -75,6 +80,24 @@ if (typeof document !== "undefined") (() => {
   const retryButton = document.getElementById("retry");
   const suggestionButtons = [...document.querySelectorAll(".suggestion")];
 
+  const navChat = document.getElementById("nav-chat");
+  const navWriting = document.getElementById("nav-writing");
+  const avatarHome = document.getElementById("avatar-home");
+  const chatView = document.getElementById("chat-view");
+  const writingView = document.getElementById("writing-view");
+  const writingListView = document.getElementById("writing-list-view");
+  const writingList = document.getElementById("writing-list");
+  const writingArticleView = document.getElementById("writing-article-view");
+  const writingBack = document.getElementById("writing-back");
+  const articleMeta = document.getElementById("article-meta");
+  const articleTitle = document.getElementById("article-title");
+  const articleBody = document.getElementById("article-body");
+  const articleDiscuss = document.getElementById("article-discuss");
+
+  const writingEntries = (typeof window !== "undefined" && Array.isArray(window.EASTON_WRITING))
+    ? window.EASTON_WRITING
+    : [];
+
   // Use the canonical history returned by the server after context trimming.
   // Keep the full visible transcript until the user starts a new chat.
   let history = [];
@@ -86,8 +109,21 @@ if (typeof document !== "undefined") (() => {
   let composing = false;
   let failedTurn = null;
   let modelName = "Easton";
+  let baseChatTitle = "Easton — AI Digital Counterpart";
+  let activeView = "chat";
+  let activeArticle = null;
   let streaming = false;
   let generationSettings = { temperature: 0.8, top_k: 50, max_new_tokens: 64, do_sample: true };
+
+  function syncDocumentTitle() {
+    if (activeView === "writing") {
+      document.title = activeArticle
+        ? `${activeArticle.title} — ${modelName}`
+        : `${modelName} · Writing`;
+    } else {
+      document.title = baseChatTitle;
+    }
+  }
 
   function updateModel(result) {
     const preview = result.experiment_arm === "C" && result.fact_mode === "off";
@@ -98,13 +134,14 @@ if (typeof document !== "undefined") (() => {
     const label = preview ? `${modelName} · Preview C` : modelName;
     const isCounterpart = result.backend === "mlx";
     const identity = isCounterpart ? `${label} — AI Digital Counterpart` : `Chat with ${label}`;
-    document.title = isCounterpart ? identity : `${label} · Chat`;
+    baseChatTitle = isCounterpart ? identity : `${label} · Chat`;
+    syncDocumentTitle();
     document.getElementById("brand").setAttribute("aria-label", identity);
     document.getElementById("brand-name").textContent = label;
     document.getElementById("brand-mark").textContent = modelName.charAt(0).toLowerCase();
-    document.getElementById("welcome-title").textContent = identity;
+    document.getElementById("welcome-title").textContent = isCounterpart ? "AI Counterpart" : `Chat with ${label}`;
     document.getElementById("welcome-description").textContent = isCounterpart
-      ? "An AI representation of Easton. Replies are automated, not live messages from the creator."
+      ? "Hi — I'm Easton's AI counterpart, grounded in curated personal memory and post-trained local weights. Replies are automated rather than live messages. Ask me about my transition into AI, multi-agent experiments, or anything else on your mind."
       : `Start a conversation with ${label}.`;
     document.getElementById("powered-by").textContent = isCounterpart ? "AI counterpart" : `Powered by ${label}`;
     document.getElementById("model-note").textContent = preview
@@ -133,7 +170,7 @@ if (typeof document !== "undefined") (() => {
 
   function resizeInput() {
     input.style.height = "auto";
-    input.style.height = `${Math.min(input.scrollHeight, 164)}px`;
+    input.style.height = `${Math.min(input.scrollHeight || 0, 180) || 26}px`;
   }
 
   function setConnection(state) {
@@ -156,7 +193,7 @@ if (typeof document !== "undefined") (() => {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 5000);
     try {
-      const response = await fetch("/api/health", { signal: controller.signal, cache: "no-store" });
+      const response = await fetch(apiUrl("/api/health"), { signal: controller.signal, cache: "no-store" });
       const result = await response.json();
       if (!response.ok || result.status !== "ready") throw new Error("not-ready");
       updateModel(result);
@@ -183,6 +220,14 @@ if (typeof document !== "undefined") (() => {
 
   function scrollToLatest() {
     transcript.scrollTop = transcript.scrollHeight;
+    if (typeof window !== "undefined" && typeof window.scrollBy === "function"
+        && typeof form.getBoundingClientRect === "function") {
+      const rect = form.getBoundingClientRect();
+      const viewportHeight = window.innerHeight || 0;
+      if (viewportHeight > 0 && rect.bottom > viewportHeight - 20) {
+        window.scrollBy({ top: rect.bottom - viewportHeight + 32, behavior: "auto" });
+      }
+    }
   }
 
   function appendMessage(role, text = "") {
@@ -227,7 +272,7 @@ if (typeof document !== "undefined") (() => {
     if (busy || !message) return;
     setBusy(true);
     if (!await checkHealth(!serviceReady)) {
-      errorText.textContent = "Could not connect to the server. Make sure it is running, then try again.";
+      errorText.textContent = "Could not connect to the model server. Make sure it is running, then try again.";
       errorNotice.hidden = false;
       setBusy(false);
       return;
@@ -250,7 +295,7 @@ if (typeof document !== "undefined") (() => {
     const useStreaming = streaming;
 
     try {
-      const response = await fetch(useStreaming ? "/api/chat/stream" : "/api/chat", {
+      const response = await fetch(apiUrl(useStreaming ? "/api/chat/stream" : "/api/chat"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ message, history, ...generationSettings }),
@@ -308,6 +353,158 @@ if (typeof document !== "undefined") (() => {
     }
   }
 
+  function updateHash(targetHash) {
+    if (typeof window === "undefined" || !window.location) return;
+    if (window.location.hash === targetHash) return;
+    if (window.history && typeof window.history.pushState === "function") {
+      window.history.pushState(null, "", targetHash);
+    } else {
+      window.location.hash = targetHash;
+    }
+  }
+
+  function setActiveNav(tab) {
+    const isChat = tab === "chat";
+    navChat.classList.toggle("is-active", isChat);
+    navWriting.classList.toggle("is-active", !isChat);
+    if (isChat) {
+      navChat.setAttribute("aria-current", "page");
+      navWriting.removeAttribute("aria-current");
+    } else {
+      navWriting.setAttribute("aria-current", "page");
+      navChat.removeAttribute("aria-current");
+    }
+  }
+
+  function showChatView(syncUrl = true) {
+    activeView = "chat";
+    activeArticle = null;
+    chatView.hidden = false;
+    writingView.hidden = true;
+    setActiveNav("chat");
+    syncDocumentTitle();
+    if (syncUrl) updateHash("#chat");
+  }
+
+  function showWritingIndex(syncUrl = true) {
+    activeView = "writing";
+    activeArticle = null;
+    chatView.hidden = true;
+    writingView.hidden = false;
+    writingListView.hidden = false;
+    writingArticleView.hidden = true;
+    setActiveNav("writing");
+    syncDocumentTitle();
+    if (syncUrl) updateHash("#writing");
+  }
+
+  function openArticle(slug, syncUrl = true) {
+    const entry = writingEntries.find((item) => item && item.slug === slug);
+    if (!entry) {
+      showWritingIndex(syncUrl);
+      return;
+    }
+    activeView = "writing";
+    activeArticle = entry;
+    chatView.hidden = true;
+    writingView.hidden = false;
+    writingListView.hidden = true;
+    writingArticleView.hidden = false;
+    setActiveNav("writing");
+
+    const minutes = Number.isFinite(entry.reading_minutes) ? `${entry.reading_minutes} min read` : "";
+    articleMeta.textContent = [entry.date, entry.category, minutes].filter(Boolean).join(" · ");
+    articleTitle.textContent = entry.title;
+    articleBody.innerHTML = typeof entry.html === "string" ? entry.html : "";
+    articleDiscuss.hidden = !entry.prompt;
+    syncDocumentTitle();
+    if (syncUrl) updateHash(`#writing/${encodeURIComponent(entry.slug)}`);
+    if (typeof window !== "undefined" && typeof window.scrollTo === "function") {
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
+  }
+
+  function renderWritingList() {
+    writingList.replaceChildren();
+    writingEntries.forEach((entry) => {
+      if (!entry || typeof entry.title !== "string") return;
+      const row = document.createElement("div");
+      row.className = "writing-item";
+      row.setAttribute("role", "listitem");
+
+      const dateCol = document.createElement("div");
+      dateCol.className = "writing-date";
+      dateCol.textContent = entry.date || "";
+
+      const mainCol = document.createElement("div");
+      mainCol.className = "writing-main";
+
+      const headingRow = document.createElement("div");
+      headingRow.className = "writing-heading-row";
+
+      const titleBtn = document.createElement("button");
+      titleBtn.type = "button";
+      titleBtn.className = "writing-title-button";
+      titleBtn.textContent = entry.title;
+      titleBtn.addEventListener("click", () => { openArticle(entry.slug, true); });
+
+      const tag = document.createElement("span");
+      tag.className = "writing-tag";
+      const minutes = Number.isFinite(entry.reading_minutes) ? `${entry.reading_minutes} min` : "";
+      tag.textContent = [entry.category, minutes].filter(Boolean).join(" · ");
+
+      headingRow.appendChild(titleBtn);
+      if (tag.textContent) headingRow.appendChild(tag);
+      mainCol.appendChild(headingRow);
+
+      if (entry.summary) {
+        const summary = document.createElement("p");
+        summary.className = "writing-summary";
+        summary.textContent = entry.summary;
+        mainCol.appendChild(summary);
+      }
+
+      row.appendChild(dateCol);
+      row.appendChild(mainCol);
+      writingList.appendChild(row);
+    });
+  }
+
+  function applyHashRoute() {
+    if (typeof window === "undefined" || !window.location || typeof window.location.hash !== "string") return;
+    const rawHash = window.location.hash.replace(/^#/, "");
+    if (rawHash === "writing") {
+      showWritingIndex(false);
+    } else if (rawHash.startsWith("writing/")) {
+      const slug = decodeURIComponent(rawHash.slice("writing/".length));
+      openArticle(slug, false);
+    } else if (rawHash === "chat") {
+      showChatView(false);
+    }
+  }
+
+  navChat.addEventListener("click", () => { showChatView(true); });
+  navWriting.addEventListener("click", () => { showWritingIndex(true); });
+  avatarHome.addEventListener("click", (event) => {
+    event.preventDefault();
+    showChatView(true);
+  });
+  writingBack.addEventListener("click", () => { showWritingIndex(true); });
+  articleDiscuss.addEventListener("click", () => {
+    const prompt = activeArticle && typeof activeArticle.prompt === "string" ? activeArticle.prompt : "";
+    showChatView(true);
+    if (prompt && !busy) {
+      input.value = prompt;
+      resizeInput();
+      updateSendButton();
+      input.focus();
+      if (typeof form.scrollIntoView === "function") {
+        form.scrollIntoView({ behavior: "smooth", block: "center" });
+      }
+    }
+  });
+  window.addEventListener("hashchange", applyHashRoute);
+
   form.addEventListener("submit", (event) => {
     event.preventDefault();
     void submitMessage();
@@ -354,6 +551,9 @@ if (typeof document !== "undefined") (() => {
   document.addEventListener("visibilitychange", () => {
     if (!document.hidden) void checkHealth();
   });
+
+  renderWritingList();
+  applyHashRoute();
   resizeInput();
   void checkHealth(true);
   setInterval(() => { if (!document.hidden) void checkHealth(); }, 15000);
