@@ -4,74 +4,124 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     <meta name="color-scheme" content="light">
-    <meta name="theme-color" content="#f7f7f4">
-    <meta name="description" content="Chat with Easton, an AI digital counterpart grounded in the creator's personal profile.">
+    <meta name="theme-color" content="#ffffff">
+    <meta name="description" content="Easton — undergraduate at CUHK exploring AI agents, representation convergence, and personalized on-device language models. Talk to Easton's AI counterpart or read working notes.">
     <title>Easton — AI Digital Counterpart</title>
-    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Crect width='48' height='48' rx='14' fill='%233d5c4c'/%3E%3Ctext x='24' y='34' text-anchor='middle' font-family='Georgia' font-size='34' fill='%23fff'%3Ee%3C/text%3E%3C/svg%3E">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;450;500;560;600&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400&display=swap">
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Crect x='1.5' y='1.5' width='45' height='45' rx='12' fill='%23faf9f6' stroke='%23141413' stroke-width='2'/%3E%3Ctext x='24' y='33' text-anchor='middle' font-family='Georgia,serif' font-style='italic' font-size='30' fill='%23141413'%3Ee%3C/text%3E%3C/svg%3E">
     <link rel="stylesheet" href="/static/styles.css">
+    <script src="/static/writing-data.js" defer></script>
     <script src="/static/app.js" defer></script>
   </head>
   <body>
-    <div class="app">
-      <header class="topbar">
-        <div id="brand" class="brand" aria-label="Easton — AI Digital Counterpart">
-          <span id="brand-mark" class="brand-mark" aria-hidden="true">e</span>
-          <span id="brand-name" class="brand-name">Easton</span>
-          <span class="brand-divider" aria-hidden="true"></span>
-          <span class="brand-caption">Chat</span>
-        </div>
-        <div class="header-actions">
-          <button id="connection" class="connection is-connecting" type="button" title="Check the server again" aria-label="Connecting. Click to check the server again">
-            <span class="connection-dot" aria-hidden="true"></span>
-            <span id="connection-label" role="status">Connecting</span>
-          </button>
-          <button id="reset" class="reset-button" type="button" aria-label="Start a new chat">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
-            <span>New chat</span>
-          </button>
-        </div>
+    <div class="page">
+      <header class="site-header">
+        <a id="avatar-home" class="avatar-link" href="#chat" aria-label="Return to Chat">
+          <img class="avatar" src="/static/avatar.jpg" width="72" height="72" alt="Minimalist ink emblem of a chess knight beside an open notebook">
+        </a>
+        <h1 id="brand" class="site-title" aria-label="Easton — AI Digital Counterpart">
+          <span id="brand-mark" class="sr-only">e</span>
+          <span id="brand-name">Easton</span>
+        </h1>
+        <p class="site-tagline">Undergraduate at CUHK · AI Agents &amp; On-Device Models</p>
+        <nav class="site-nav" aria-label="Primary">
+          <button id="nav-chat" class="nav-item is-active" type="button" data-tab="chat" aria-current="page">Chat</button>
+          <button id="nav-writing" class="nav-item" type="button" data-tab="writing">Writing</button>
+          <a id="nav-github" class="nav-item nav-external" href="https://github.com/Easton570" target="_blank" rel="noopener noreferrer">GitHub<span class="nav-arrow" aria-hidden="true">↗</span></a>
+        </nav>
       </header>
 
-      <main class="chat-shell">
-        <section id="transcript" class="transcript" data-empty="true" aria-label="Conversation" tabindex="0">
-          <div id="welcome" class="welcome">
-            <div class="welcome-mark" aria-hidden="true"><svg width="29" height="29" viewBox="0 0 32 32" fill="none"><path d="M7 7.5h18v13H14l-7 5v-18Z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="M12 13h8M12 17h5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></div>
-            <p class="eyebrow">A SMALL MODEL, A REAL CONVERSATION</p>
-            <h1 id="welcome-title">Easton — AI Digital Counterpart</h1>
-            <p id="welcome-description" class="welcome-description">An AI representation of Easton. Replies are automated, not live messages from the creator.</p>
-            <div class="suggestions" aria-label="Try a message">
-              <button class="suggestion" type="button" data-prompt="Hello, Easton! Tell me a little about yourself.">
-                <span class="suggestion-title">Say hello <span aria-hidden="true">↗</span></span>
-                <span class="suggestion-text">Hello, Easton! Tell me a little about yourself.</span>
-              </button>
-              <button class="suggestion" type="button" data-prompt="Tell me a short story about a curious robot.">
-                <span class="suggestion-title">Tell me a story <span aria-hidden="true">↗</span></span>
-                <span class="suggestion-text">Tell me a short story about a curious robot.</span>
-              </button>
-            </div>
-            <p id="model-note" class="model-note">Your model runs locally. Start a new chat when you change topics.</p>
+      <main id="main-content">
+        <section id="chat-view" aria-label="About and AI counterpart">
+          <div class="bio">
+            <p>
+              I study Professional Accountancy at The Chinese University of Hong Kong (Class of 2027). Since pivoting from traditional finance to AI in Summer 2024, my work has spanned early-stage AI investment research, product evaluation, and empirical research on multi-agent safety, verifier honeypots, and social-event forecasting workflows.
+            </p>
+            <p>
+              I build <a href="https://github.com/Easton570/Eastons-Model" target="_blank" rel="noopener noreferrer">Easton's Model</a> to explore personalized on-device language models, agentic reliability, and how internal representations converge during training. Outside of research and code, I enjoy basketball, football, golf, political philosophy, science fiction, and magic.
+            </p>
           </div>
-          <div id="messages" class="messages" role="log" aria-live="polite" aria-relevant="additions text" aria-label="Chat history"></div>
+
+          <section class="dialogue-section" aria-label="Interactive dialogue">
+            <div class="dialogue-bar">
+              <div class="dialogue-meta">
+                <span id="welcome-title" class="section-kicker">AI Counterpart</span>
+                <span class="meta-sep" aria-hidden="true">·</span>
+                <button id="connection" class="connection is-connecting" type="button" title="Check the server again" aria-label="Connecting. Click to check the server again">
+                  <span class="connection-dot" aria-hidden="true"></span>
+                  <span id="connection-label" role="status">Connecting</span>
+                </button>
+              </div>
+              <button id="reset" class="reset-button" type="button" aria-label="Start a new chat">New chat</button>
+            </div>
+
+            <div id="transcript" class="transcript" data-empty="true" aria-label="Conversation" tabindex="0">
+              <div id="welcome" class="welcome">
+                <div class="opening-turn">
+                  <span class="opening-speaker">Easton</span>
+                  <p id="welcome-description" class="welcome-description">
+                    Hi — I'm Easton's AI counterpart, grounded in curated personal memory and post-trained local weights. Replies are automated rather than live messages. Ask me about my transition into AI, multi-agent experiments, or anything else on your mind.
+                  </p>
+                </div>
+                <div class="suggestions" aria-label="Starter prompts">
+                  <button class="suggestion" type="button" data-prompt="Hello, Easton! Tell me a little about yourself.">
+                    <span class="suggestion-text">Hello, Easton! Tell me a little about yourself.</span>
+                    <span class="suggestion-arrow" aria-hidden="true">↗</span>
+                  </button>
+                  <button class="suggestion" type="button" data-prompt="Write a short story about a library of unfinished ideas.">
+                    <span class="suggestion-text">Write a short story about a library of unfinished ideas.</span>
+                    <span class="suggestion-arrow" aria-hidden="true">↗</span>
+                  </button>
+                </div>
+                <p id="model-note" class="model-note">Running on local weights. Start a new chat when you switch topics.</p>
+              </div>
+
+              <div id="messages" class="messages" role="log" aria-live="polite" aria-relevant="additions text" aria-label="Chat history"></div>
+            </div>
+
+            <div class="composer-zone">
+              <div id="error-notice" class="error-notice" role="alert" hidden>
+                <span id="error-text"></span>
+                <button id="retry" class="retry-button" type="button">Try again</button>
+              </div>
+              <form id="chat-form" class="composer" aria-label="Send a message">
+                <label for="message" class="sr-only">Your message</label>
+                <textarea id="message" name="message" rows="1" maxlength="4000" placeholder="Ask Easton anything…" autocomplete="off" enterkeyhint="send" aria-describedby="input-hint" required></textarea>
+                <button id="send" class="send-button" type="submit" aria-label="Send a message" disabled>
+                  <svg id="send-icon" width="17" height="17" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 19V5m0 0-6 6m6-6 6 6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                  <span class="send-spinner" aria-hidden="true"></span>
+                </button>
+              </form>
+              <div class="composer-footnote">
+                <span id="input-hint">Enter to send <span class="footnote-separator">·</span> Shift + Enter for new line</span>
+                <span id="powered-by">AI counterpart</span>
+              </div>
+            </div>
+          </section>
         </section>
 
-        <div class="composer-zone">
-          <div id="error-notice" class="error-notice" role="alert" hidden>
-            <span id="error-text"></span>
-            <button id="retry" class="retry-button" type="button">Try again</button>
+        <section id="writing-view" class="writing-section" aria-label="Writing" hidden>
+          <div id="writing-list-view">
+            <p class="writing-lead">Essays and working notes on AI agents, personal models, and creative agency.</p>
+            <div id="writing-list" class="writing-list" role="list"></div>
+            <p class="writing-colophon">Longer essays from my Notion notebook are being edited and added incrementally.</p>
           </div>
-          <form id="chat-form" class="composer" aria-label="Send a message">
-            <label for="message" class="sr-only">Your message</label>
-            <textarea id="message" name="message" rows="1" maxlength="4000" placeholder="Write a message. Start with Hello…" autocomplete="off" enterkeyhint="send" aria-describedby="input-hint" required></textarea>
-            <button id="send" class="send-button" type="submit" aria-label="Send a message" disabled>
-              <svg id="send-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 19V5m0 0-6 6m6-6 6 6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
-              <span class="send-spinner" aria-hidden="true"></span>
+
+          <article id="writing-article-view" class="writing-article" hidden>
+            <button id="writing-back" class="back-link" type="button">
+              <span aria-hidden="true">←</span>
+              <span>All writing</span>
             </button>
-          </form>
-          <div class="composer-footnote">
-            <span id="input-hint">Enter to send <span class="footnote-separator">·</span> Shift + Enter for a new line</span>
-            <span><span id="powered-by">AI counterpart</span> <span class="footnote-local-dot" aria-hidden="true"></span></span>
-          </div>
-        </div>
+            <p id="article-meta" class="article-meta"></p>
+            <h2 id="article-title" class="article-title"></h2>
+            <div id="article-body" class="prose"></div>
+            <footer class="article-footer">
+              <button id="article-discuss" class="discuss-button" type="button">Ask Easton's model about this note →</button>
+            </footer>
+          </article>
+        </section>
       </main>
     </div>
 
@@ -81,6 +131,6 @@
         <div class="message-body"></div>
       </article>
     </template>
-    <noscript><p class="noscript-note">Enable JavaScript in your browser to connect to the Easton chat server.</p></noscript>
+    <noscript><p class="noscript-note">Enable JavaScript in your browser to interact with Easton's personal model and writing archive.</p></noscript>
   </body>
 </html>
