@@ -360,3 +360,80 @@ def test_factory_defaults_to_persona_v2_with_explicit_off_mode(monkeypatch, mode
     qwen_runtime.load_qwen_runtime()
     assert calls[0]["fact_mode"] == (mode or "persona_rag")
     assert calls[0]["facts_path"] == qwen_runtime.DEFAULT_PERSONA_V2_PATH
+
+
+def _synthetic_release_manifest(weights_bytes: bytes = b"abcdefghij"):
+    from scripts.download_weights import REQUIRED_FILES
+
+    part1, part2 = weights_bytes[:5], weights_bytes[5:]
+    files = []
+    file_payloads = {}
+    for name in sorted(REQUIRED_FILES):
+        data = b"{}\n" if name.endswith(".json") else b"License text\n"
+        file_payloads[name] = data
+        files.append({"name": name, "size": len(data), "sha256": hashlib.sha256(data).hexdigest()})
+    manifest = {
+        "format_version": 1,
+        "weights": {
+            "name": "model.safetensors",
+            "size": len(weights_bytes),
+            "sha256": hashlib.sha256(weights_bytes).hexdigest(),
+            "parts": [
+                {"name": "model.safetensors.part01", "size": len(part1), "sha256": hashlib.sha256(part1).hexdigest()},
+                {"name": "model.safetensors.part02", "size": len(part2), "sha256": hashlib.sha256(part2).hexdigest()},
+            ],
+        },
+        "files": files,
+    }
+    file_payloads["model.safetensors.part01"] = part1
+    file_payloads["model.safetensors.part02"] = part2
+    return manifest, file_payloads
+
+
+@pytest.mark.parametrize("bad_name", ["../outside", "/tmp/outside", "sub/file", "..", "evil.py"])
+def test_weight_downloader_rejects_path_traversal_and_unlisted_files(bad_name):
+    from scripts.download_weights import validate_manifest
+
+    manifest, _ = _synthetic_release_manifest()
+    manifest["files"][0]["name"] = bad_name
+    with pytest.raises(ValueError):
+        validate_manifest(manifest)
+
+
+def test_weight_downloader_enforces_https_symlinks_and_checksums(tmp_path):
+    import io
+    from scripts.download_weights import download_release, open_asset
+
+    for bad_url in ["http://example.com/a", "file:///etc/passwd", ""]:
+        with pytest.raises(ValueError, match="HTTPS"):
+            open_asset(bad_url)
+
+    manifest, payloads = _synthetic_release_manifest(b"0123456789")
+    target = tmp_path / "installed"
+    target.mkdir()
+    outside = tmp_path / "outside.txt"
+    outside.write_text("keep intact", encoding="utf-8")
+    (target / "model.safetensors").symlink_to(outside)
+
+    def opener(url):
+        return io.BytesIO(payloads[url.rsplit("/", 1)[-1]])
+
+    with pytest.raises(ValueError, match="symbolic link"):
+        download_release(target, manifest, opener=opener, reserve_bytes=0)
+    assert outside.read_text(encoding="utf-8") == "keep intact"
+
+    (target / "model.safetensors").unlink()
+    download_release(target, manifest, opener=opener, reserve_bytes=0)
+    assert (target / "model.safetensors").read_bytes() == b"0123456789"
+
+    corrupted_payloads = dict(payloads, **{"model.safetensors.part01": b"XXXXX"})
+    clean_target = tmp_path / "corrupt_install"
+    with pytest.raises(ValueError, match="Checksum"):
+        download_release(
+            clean_target,
+            manifest,
+            opener=lambda url: io.BytesIO(corrupted_payloads[url.rsplit("/", 1)[-1]]),
+            reserve_bytes=0,
+        )
+    assert not (clean_target / "model.safetensors").exists()
+

@@ -89,6 +89,8 @@ def matches(path, entry):
 
 
 def open_asset(url):
+    if not isinstance(url, str) or not url.startswith("https://"):
+        raise ValueError("Release asset downloads require an HTTPS URL.")
     request = Request(url, headers={"User-Agent": "Easton-Model-Downloader/1.0"})
     cafile = os.environ.get("SSL_CERT_FILE")
     if not cafile and sys.platform == "darwin" and Path("/etc/ssl/cert.pem").is_file():
