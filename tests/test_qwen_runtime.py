@@ -348,7 +348,7 @@ def test_runtime_factory_uses_server_side_prompt_override(monkeypatch):
 
 
 @pytest.mark.parametrize("mode", [None, "off"])
-def test_factory_defaults_to_portable_facts_with_explicit_rollback(monkeypatch, mode):
+def test_factory_defaults_to_persona_v2_with_explicit_off_mode(monkeypatch, mode):
     import qwen_runtime
 
     calls = []
@@ -358,5 +358,5 @@ def test_factory_defaults_to_portable_facts_with_explicit_rollback(monkeypatch, 
     if mode is not None:
         monkeypatch.setenv("EASTON_FACT_MODE", mode)
     qwen_runtime.load_qwen_runtime()
-    assert calls[0]["fact_mode"] == (mode or "grounded")
-    assert calls[0]["facts_path"] == qwen_runtime.DEFAULT_RELEASE_FACTS_PATH
+    assert calls[0]["fact_mode"] == (mode or "persona_rag")
+    assert calls[0]["facts_path"] == qwen_runtime.DEFAULT_PERSONA_V2_PATH

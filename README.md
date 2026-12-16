@@ -2,54 +2,52 @@
 
 [![Tests](https://github.com/Easton570/Eastons-Model/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/Easton570/Eastons-Model/actions/workflows/tests.yml?query=branch%3Amain)
 
-Easton is a bilingual personal chatbot with an English FastAPI interface. It runs locally on Apple Silicon using the 4-bit Qwen3-4B-Instruct-2507 checkpoint. The default chat answers personal questions from 39 reviewed bilingual fact cards. Preview C lets you ask the fine-tuned model the same questions directly.
+Minimalist academic personal website (`Chat` · `Research` · `Writing`) and on-device bilingual AI counterpart running on Apple Silicon via MLX (`Qwen3-4B-Instruct-2507` 4-bit + **Easton Persona v2** hybrid memory retrieval + full-projection `RAFT SFT + DPO` LoRA).
 
-## Choose a branch
+## Branches
 
-| Branch | What to use it for |
+| Branch | Purpose |
 | --- | --- |
-| [main](https://github.com/Easton570/Eastons-Model/tree/main) | Run the Easton web app, chat with the grounded assistant, or test Preview C. |
-| [codex/gpt2-from-scratch](https://github.com/Easton570/Eastons-Model/tree/codex/gpt2-from-scratch) | Reproduce the original 12-block GPT-2 small, load official weights and run the handwritten text generation and training examples. |
-| [codex/transformer-lab](https://github.com/Easton570/Eastons-Model/tree/codex/transformer-lab) | Explore RMSNorm, SwiGLU, RoPE and GQA, the HF-compatible LLaMA implementation, and the optimizer experiments. |
+| [`main`](https://github.com/Easton570/Eastons-Model/tree/main) | Academic personal homepage (`web/`, `research/`, `writing/`), FastAPI + MLX streaming runtime, and Cloud `RAFT SFT + DPO` → MLX post-training pipeline. |
+| [`codex/gpt2-from-scratch`](https://github.com/Easton570/Eastons-Model/tree/codex/gpt2-from-scratch) | Handwritten 12-layer GPT-2 small implementation, weight loading, text generation, and checkpointed training loop. |
+| [`codex/transformer-lab`](https://github.com/Easton570/Eastons-Model/tree/codex/transformer-lab) | From-scratch `RMSNorm`, `SwiGLU`, `RoPE`, `GQA`, LLaMA architecture blocks, and optimizer experiments. |
 
-## Run the chat
+## Repository Structure
 
-Use an Apple Silicon Mac with macOS 15 or newer, Python 3.11 or newer, and at least 5 GiB of free disk space. The tested M2 configuration has 8 GB of unified memory and a 4,096-token context.
+```text
+├── server.py                 # Single-worker FastAPI NDJSON streaming server
+├── qwen_runtime.py           # 4,096-token MLX runtime & LoRA tensor validator
+├── persona_rag.py            # Hybrid BM25 + TF-IDF n-gram memory & guardrail engine
+├── persona/persona-v2/       # SHA-256-verified bilingual personal memories & system prompt
+├── web/                      # Pure-English minimalist academic frontend (Chat · Research · Writing)
+├── research/                 # Markdown paper entries compiled to web/research-data.js
+├── writing/                  # Markdown essays & working notes compiled to web/writing-data.js
+├── scripts/                  # Content compilers & verified GitHub Release weight downloader
+├── training/                 # Cloud GPU RAFT SFT + DPO pipeline, privacy guard & PEFT→MLX exporter
+└── eval/                     # Held-out retrieval, factual grounding & zero-leakage acceptance suite
+```
 
-```bash
+## Quick Start (Apple Silicon Mac, 8 GB+ Unified Memory)
+
+```zsh
 git clone --branch main https://github.com/Easton570/Eastons-Model.git
 cd Eastons-Model
 python3 -m venv .venv-qwen
-.venv-qwen/bin/python -m pip install -r requirements-qwen-lock.txt
-.venv-qwen/bin/python download_easton.py
-./start-easton.command
-```
-
-Open the [grounded chat on port 8000](http://127.0.0.1:8000/). To stop it and release its memory, run `./stop-easton.command` from another terminal. The download script verifies and reconstructs the model automatically. [Setup and runtime controls](docs/DEPLOYMENT.md) · [Web API](docs/WEB.md) · [Grounded answer evaluation](docs/GROUNDED_PERSONA.md)
-
-## Run Persona v2 (Hybrid Memory RAG + Fine-Tuned Easton LoRA)
-
-Persona v2 combines structured first-person memory retrieval (`persona/persona-v2`) with a cloud-trained full-linear Qwen3 LoRA (`RAFT SFT + DPO`) exported back to MLX:
-
-```bash
-# Train SFT + DPO on Colab GPU using training/colab_train_easton_v2.ipynb, then unpack on Mac:
-mkdir -p adapters && unzip -o easton-persona-v2-mlx.zip -d adapters/
+.venv-qwen/bin/python -m pip install -r requirements-qwen.txt
+.venv-qwen/bin/python scripts/download_weights.py
 ./start-persona.command
 ```
 
-[Cloud SFT+DPO & Mac deployment guide](docs/PERSONA_V2_TRAINING.md) · [Colab training notebook](training/colab_train_easton_v2.ipynb)
+Open `http://127.0.0.1:8000/` in your browser. To stop the background process and free unified memory, run `./stop-persona.command`.
 
-## Try the legacy closed-book C preview
+## Post-Training & Content Updates
 
-After installing the base model, stop any active service and run `./start-preview-c.command`. Open [Easton · Preview C on port 8011](http://127.0.0.1:8011/). The launcher uses the included C adapter and a closed-book prompt. Press Control-C in its terminal to stop it. On the paired PAWS-X development sample, C scored 79/100 and the base scored 80/100. Both scored 0/8 on the personal questions. [Full development results](docs/SEMANTIC_TRANSFER_PREVIEW.md)
+- **Cloud SFT + DPO → Mac MLX Adapter**: Train on a Colab GPU using [`training/colab_train_easton_v2.ipynb`](training/colab_train_easton_v2.ipynb) (see [`docs/PERSONA_V2_TRAINING.md`](docs/PERSONA_V2_TRAINING.md)), unpack `easton-persona-v2-mlx.zip` into `adapters/`, and run `./start-persona.command`.
+- **Update Research or Writing**: Edit Markdown files in [`research/`](research/README.md) or [`writing/`](writing/README.md) and rebuild static bundles (with automatic `training.privacy_guard` verification):
 
-## Download model assets
+```zsh
+python3 scripts/build_research.py
+python3 scripts/build_writing.py
+```
 
-| Release | Contents |
-| --- | --- |
-| [Easton v1.0.0](https://github.com/Easton570/Eastons-Model/releases/tag/easton-v1.0.0) | Base model in three parts, tokenizer and verified download manifest. Use `download_easton.py` for setup. |
-| [Preview C v1](https://github.com/Easton570/Eastons-Model/releases/tag/preview-c-v1) | Standalone ZIP with the trained LoRA adapter, its MLX configuration and setup instructions. The release includes a SHA-256 checksum. |
-
-The FastAPI entry point is [server.py](server.py), the MLX backend is [qwen_runtime.py](qwen_runtime.py), and the browser interface is in [web/](web/). The optional handwritten backend and its compatibility tests share this checkout. For the original weights workflow and architecture experiments, use the research branches above.
-
-[Model card](MODEL_CARD.md) · [MLX runtime guide](docs/QWEN_CHAT.md) · [Source license](LICENSE) · [Weight license](LICENSE-QWEN) · [Attribution](NOTICE.md)
+[Model Card](MODEL_CARD.md) · [Training Guide](docs/PERSONA_V2_TRAINING.md) · [Source License](LICENSE) · [Weight License](LICENSE-QWEN) · [Attribution](NOTICE.md)

@@ -1,17 +1,16 @@
-"""Easton FastAPI chat with the MLX default and an explicit research backend."""
+"""Easton FastAPI streaming chat server for the Apple Silicon MLX runtime."""
 
 from __future__ import annotations
 
-import argparse
 import asyncio
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import asynccontextmanager
 import json
 import logging
 import os
+from pathlib import Path
 import threading
 import time
-from contextlib import asynccontextmanager
-from pathlib import Path
 from typing import Annotated, Callable
 
 from fastapi import FastAPI, HTTPException, Request
@@ -30,12 +29,6 @@ UserText = Annotated[str, StringConstraints(strict=True, strip_whitespace=True, 
 AnswerText = Annotated[str, StringConstraints(strict=True, max_length=8000)]
 
 
-def reply(*args, **kwargs):
-    # Keep PyTorch out of the MLX process while retaining the original adapter seam.
-    from chat import reply as handwritten_reply
-    return handwritten_reply(*args, **kwargs)
-
-
 class Turn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     user: UserText
@@ -46,9 +39,9 @@ class ChatRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     message: UserText
     history: list[Turn] = Field(default_factory=list, max_length=32)
-    temperature: float = Field(default=.8, ge=0, le=2, allow_inf_nan=False, strict=True)
-    top_k: int = Field(default=50, ge=0, le=50257, strict=True)
-    max_new_tokens: int = Field(default=64, ge=1, le=512, strict=True)
+    temperature: float = Field(default=0.45, ge=0, le=2, allow_inf_nan=False, strict=True)
+    top_k: int = Field(default=20, ge=0, le=50257, strict=True)
+    max_new_tokens: int = Field(default=384, ge=1, le=512, strict=True)
     do_sample: bool = Field(default=True, strict=True)
 
 
@@ -60,17 +53,11 @@ class ChatResponse(BaseModel):
 
 def default_runtime_loader():
     backend = os.environ.get("CHAT_BACKEND", "mlx").lower()
-    if backend == "mlx":
-        from qwen_runtime import load_qwen_runtime
-        return load_qwen_runtime()
-    if backend != "gpt2":
-        raise ValueError("CHAT_BACKEND must be 'gpt2' or 'mlx'.")
-    from gpt2.runtime import add_model_arguments, load_runtime
-    parser = argparse.ArgumentParser(add_help=False)
-    add_model_arguments(parser)
-    args = parser.parse_args([])
-    args.offline = True
-    return load_runtime(args)
+    if backend != "mlx":
+        raise ValueError("CHAT_BACKEND must be 'mlx' on main (use codex/gpt2-from-scratch for GPT-2).")
+    import qwen_runtime
+
+    return qwen_runtime.load_qwen_runtime()
 
 
 def create_app(runtime_loader: Callable | None = None, web_dir: str | Path | None = None) -> FastAPI:
@@ -96,8 +83,9 @@ def create_app(runtime_loader: Callable | None = None, web_dir: str | Path | Non
 
     application = FastAPI(
         title="Easton Chat API",
-        description="Chat locally with Easton. History is supplied per request; no sessions are stored.",
-        version="2.1.0", lifespan=lifespan,
+        description="Chat with Easton. History is supplied per request; no sessions are stored.",
+        version="2.2.0",
+        lifespan=lifespan,
     )
     application.state.runtime = None
 
@@ -116,22 +104,15 @@ def create_app(runtime_loader: Callable | None = None, web_dir: str | Path | Non
 
     @application.get("/api/health")
     async def health():
-        runtime = get_runtime()
-        if hasattr(runtime, "info"):
-            return runtime.info
-        model, _, device = runtime
-        return {
-            "status": "ready",
-            "model": "GPT-2 small" if model.config.d_model == 768 and model.config.n_layers == 12 else "GPT-2",
-            "device": str(device), "parameters": model.num_parameters(),
-        }
+        return get_runtime().info
 
-    def acquire_runtime(payload):
+    def acquire_runtime():
         runtime = get_runtime()
-        if isinstance(runtime, tuple) and payload.max_new_tokens > 128:
-            raise HTTPException(status_code=422, detail="The handwritten backend allows at most 128 new tokens.")
         if not application.state.inference_lock.acquire(blocking=False):
-            raise HTTPException(status_code=429, detail="The model is processing another message. Please try again shortly.")
+            raise HTTPException(
+                status_code=429,
+                detail="The model is processing another message. Please try again shortly.",
+            )
         stop = threading.Event()
         application.state.active_stop = stop
         return runtime, stop
@@ -143,24 +124,18 @@ def create_app(runtime_loader: Callable | None = None, web_dir: str | Path | Non
     def infer(runtime, stop, payload):
         started = time.perf_counter()
         try:
-            if hasattr(runtime, "stream"):
-                prepared = runtime.prepare(payload)
-                result = None
-                for event in runtime.stream(prepared, payload, stop):
-                    if event["type"] == "done":
-                        result = event
-                if result is None:
-                    raise RuntimeError("Generation ended without a final result.")
-                answer, history = result["reply"], result["history"]
-            else:
-                model, tokenizer, _ = runtime
-                answer, turns = reply(
-                    model, tokenizer, [(turn.user, turn.assistant) for turn in payload.history],
-                    payload.message, max_new_tokens=payload.max_new_tokens,
-                    temperature=payload.temperature, top_k=payload.top_k, do_sample=payload.do_sample,
-                )
-                history = [{"user": user, "assistant": assistant} for user, assistant in turns[-32:]]
-            return ChatResponse(reply=answer, history=history, elapsed_ms=round((time.perf_counter() - started) * 1000, 2))
+            prepared = runtime.prepare(payload)
+            result = None
+            for event in runtime.stream(prepared, payload, stop):
+                if event["type"] == "done":
+                    result = event
+            if result is None:
+                raise RuntimeError("Generation ended without a final result.")
+            return ChatResponse(
+                reply=result["reply"],
+                history=result["history"][-32:],
+                elapsed_ms=round((time.perf_counter() - started) * 1000, 2),
+            )
         except PromptTooLong as exc:
             raise HTTPException(status_code=413, detail=str(exc)) from exc
         except AnswerBudgetTooSmall as exc:
@@ -169,13 +144,16 @@ def create_app(runtime_loader: Callable | None = None, web_dir: str | Path | Non
             raise
         except Exception as exc:
             logger.exception("Model inference failed")
-            raise HTTPException(status_code=500, detail="Generation failed. Please retry or check the server terminal.") from exc
+            raise HTTPException(
+                status_code=500,
+                detail="Generation failed. Please retry or check the server terminal.",
+            ) from exc
         finally:
             release_runtime()
 
     @application.post("/api/chat", response_model=ChatResponse)
     async def chat(payload: ChatRequest):
-        runtime, stop = acquire_runtime(payload)
+        runtime, stop = acquire_runtime()
         job = asyncio.get_running_loop().run_in_executor(application.state.executor, infer, runtime, stop, payload)
         try:
             return await asyncio.shield(job)
@@ -185,9 +163,7 @@ def create_app(runtime_loader: Callable | None = None, web_dir: str | Path | Non
 
     @application.post("/api/chat/stream")
     async def chat_stream(payload: ChatRequest):
-        if not hasattr(get_runtime(), "stream"):
-            raise HTTPException(status_code=400, detail="This backend uses the /api/chat endpoint.")
-        runtime, stop = acquire_runtime(payload)
+        runtime, stop = acquire_runtime()
         loop = asyncio.get_running_loop()
         queue = asyncio.Queue()
 
@@ -213,7 +189,11 @@ def create_app(runtime_loader: Callable | None = None, web_dir: str | Path | Non
                 send({"type": "error", "status": 422, "detail": str(exc)})
             except Exception:
                 logger.exception("Streaming inference failed")
-                send({"type": "error", "status": 500, "detail": "Generation failed. Please retry or check the server terminal."})
+                send({
+                    "type": "error",
+                    "status": 500,
+                    "detail": "Generation failed. Please retry or check the server terminal.",
+                })
             finally:
                 release_runtime()
                 send(None)
@@ -235,12 +215,13 @@ def create_app(runtime_loader: Callable | None = None, web_dir: str | Path | Non
                         break
                     yield json.dumps(event, ensure_ascii=False) + "\n"
             finally:
-                # Disconnects stop generation; the worker releases the lock on exit.
                 stop.set()
 
-        return StreamingResponse(events(), media_type="application/x-ndjson", headers={
-            "Cache-Control": "no-store", "X-Accel-Buffering": "no",
-        })
+        return StreamingResponse(
+            events(),
+            media_type="application/x-ndjson",
+            headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"},
+        )
 
     @application.get("/", include_in_schema=False)
     async def index():

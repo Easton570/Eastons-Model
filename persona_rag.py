@@ -18,7 +18,18 @@ from pathlib import Path
 import re
 import unicodedata
 
-from grounded_persona import requested_language
+def requested_language(message: str) -> str:
+    """Last explicit language directive wins over the message's script."""
+    directives = []
+    patterns = {
+        "zh": r"(?:用|只用|切换到|改用|请用)\s*(?:中文|汉语)|(?:answer|reply|respond|switch|write)[^\n:：.!?。！？]{0,25}\bchinese\b|\bin chinese\b",
+        "en": r"(?:用|只用|切换到|改用|请用)\s*(?:英文|英语)|(?:answer|reply|respond|switch|write)[^\n:：.!?。！？]{0,25}\benglish\b|\bin english\b",
+    }
+    for language, pattern in patterns.items():
+        directives.extend((m.start(), language) for m in re.finditer(pattern, message, re.I))
+    if directives:
+        return max(directives)[1]
+    return "zh" if re.search(r"[\u3400-\u9fff]", message) else "en"
 
 
 ROOT = Path(__file__).resolve().parent

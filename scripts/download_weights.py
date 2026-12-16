@@ -19,7 +19,7 @@ RELEASE_URL = f"https://github.com/{REPOSITORY}/releases/download/{RELEASE_TAG}"
 MANIFEST_NAME = "easton-manifest.json"
 # Pin the immutable release manifest to this source revision.
 MANIFEST_SHA256 = "bdc585c7094da868bfebe9e46aecd77eb427da3d0b22bd1f1fc8f06d6908160b"
-DEFAULT_MODEL_PATH = Path(__file__).resolve().parent / "models" / "qwen3-4b-instruct-2507-4bit"
+DEFAULT_MODEL_PATH = Path(__file__).resolve().parents[1] / "models" / "qwen3-4b-instruct-2507-4bit"
 BLOCK_SIZE = 8 * 1024**2
 ALLOWED_FILES = {
     "config.json", "generation_config.json", "model.safetensors.index.json",

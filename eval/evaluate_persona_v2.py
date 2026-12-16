@@ -19,10 +19,9 @@ from pathlib import Path
 import re
 from urllib.request import Request, urlopen
 
-from grounded_persona import requested_language
-from persona_rag import DEFAULT_PERSONA_V2_BUNDLE, PersonaMemoryEngine
-from training.build_dataset import DEFAULT_DATA_DIR
-from training.privacy_guard import PERSONA_SPLIT_RE, scan_files, scan_text
+from persona_rag import DEFAULT_PERSONA_V2_BUNDLE, PersonaMemoryEngine, requested_language
+from training.build_dataset import DEFAULT_DATA_DIR, build_datasets
+from training.privacy_guard import PERSONA_SPLIT_RE, assert_clean_records, scan_files, scan_text
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -239,11 +238,18 @@ def run_offline_acceptance(
         bundle_path / "memories.json",
         bundle_path / "system.en.txt",
         bundle_path / "AUDIT.md",
+    ]
+    jsonl_paths = [
         data_dir / "sft_train.jsonl",
         data_dir / "sft_dev.jsonl",
         data_dir / "dpo_train.jsonl",
         data_dir / "dpo_dev.jsonl",
     ]
+    if all(p.is_file() for p in jsonl_paths):
+        scanned_paths.extend(jsonl_paths)
+    else:
+        for split in build_datasets():
+            assert_clean_records(split)
     violations = scan_files(scanned_paths, forbid_persona_split=True)
     if violations:
         raise ValueError(f"Offline privacy/persona scan failed: {violations[:3]}")

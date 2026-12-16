@@ -62,7 +62,7 @@ every tensor against [`validate_adapter_path`](../qwen_runtime.py), and outputs:
 
 ## Step 2: Deploy on your Apple Silicon Mac
 
-1. Ensure the base 4-bit checkpoint is installed (`models/qwen3-4b-instruct-2507-4bit` via `download_easton.py`).
+1. Ensure the base 4-bit checkpoint is installed (`models/qwen3-4b-instruct-2507-4bit` via `python3 scripts/download_weights.py`).
 2. Verify and extract the downloaded MLX adapter into `adapters/`:
 
 ```bash
@@ -71,7 +71,7 @@ mkdir -p adapters
 unzip -o easton-persona-v2-mlx.zip -d adapters/
 ```
 
-3. Stop any running server (`./stop-easton.command`) and start Persona v2:
+3. Stop any running server (`./stop-persona.command`) and start Persona v2:
 
 ```bash
 ./start-persona.command

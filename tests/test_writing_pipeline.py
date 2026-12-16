@@ -188,3 +188,29 @@ def test_research_and_writing_discussion_prompts_retrieve_matching_primary_memor
     model_turn = engine.prepare_turn(str(writing_entries["on-device-personal-counterpart"]["prompt"]))
     assert model_turn.mode == "personal_rag"
     assert "eastons_model_and_engineering" in model_turn.memory_ids[:2]
+
+
+def test_homepage_starter_buttons_route_to_intro_and_general():
+    from persona_rag import PersonaMemoryEngine
+
+    class StarterParser(HTMLParser):
+        def __init__(self):
+            super().__init__()
+            self.prompts = []
+
+        def handle_starttag(self, tag, attrs):
+            prompt = dict(attrs).get("data-prompt")
+            if tag == "button" and prompt:
+                self.prompts.append(prompt)
+
+    parser = StarterParser()
+    parser.feed((WEB / "index.html").read_text(encoding="utf-8"))
+    assert len(parser.prompts) == 2
+
+    engine = PersonaMemoryEngine()
+    intro_turn = engine.prepare_turn(parser.prompts[0])
+    story_turn = engine.prepare_turn(parser.prompts[1])
+    assert intro_turn.mode == "personal_rag"
+    assert "identity_core" in intro_turn.memory_ids
+    assert story_turn.mode == "general"
+

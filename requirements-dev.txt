@@ -1,4 +1,7 @@
--r requirements.txt
--r requirements-web.txt
-transformers==4.57.1
+fastapi>=0.115,<1
+pydantic>=2.7,<3
+uvicorn>=0.30,<1
+httpx>=0.27,<1
+safetensors>=0.4,<1
+regex>=2024.0
 pytest>=8,<10
