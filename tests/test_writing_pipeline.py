@@ -1,4 +1,4 @@
-"""Test the academic homepage layout, writing compiler, and zero-leakage writing invariants."""
+"""Test the academic homepage layout, research & writing compilers, and zero-leakage invariants."""
 
 from __future__ import annotations
 
@@ -8,6 +8,12 @@ import re
 
 import pytest
 
+from scripts.build_research import (
+    DEFAULT_OUTPUT_FILE as DEFAULT_RESEARCH_OUTPUT,
+    DEFAULT_RESEARCH_DIR,
+    build_research_entries,
+    write_research_bundle,
+)
 from scripts.build_writing import (
     DEFAULT_OUTPUT_FILE,
     DEFAULT_WRITING_DIR,
@@ -60,17 +66,19 @@ class NavInspector(HTMLParser):
             self._current_item = None
 
 
-def test_academic_header_has_single_h1_and_exact_chat_writing_github_nav():
+def test_academic_header_has_single_h1_and_exact_chat_research_writing_github_nav():
     inspector = NavInspector()
     inspector.feed((WEB / "index.html").read_text(encoding="utf-8"))
     assert inspector.h1_count == 1
     assert [(item["id"], item["tab"], item["href"]) for item in inspector.nav_items] == [
         ("nav-chat", "chat", None),
+        ("nav-research", "research", None),
         ("nav-writing", "writing", None),
         ("nav-github", None, "https://github.com/Easton570"),
     ]
     assert [item["text"].replace("↗", "").strip() for item in inspector.nav_items] == [
         "Chat",
+        "Research",
         "Writing",
         "GitHub",
     ]
@@ -101,6 +109,33 @@ def test_writing_bundle_is_english_privacy_clean_and_in_sync(tmp_path):
     )
 
 
+def test_research_bundle_is_english_privacy_clean_and_in_sync(tmp_path):
+    extra_terms = load_local_denylist()
+    generated_file = tmp_path / "research-data.js"
+    entries = write_research_bundle(DEFAULT_RESEARCH_DIR, generated_file, denylist_terms=extra_terms)
+    assert len(entries) >= 1
+    paper = entries[0]
+    assert paper["slug"] == "sacrifice-without-negotiation"
+    assert paper["authors"] == ["Senquan Gao", "Luo Wenyang", "Haicheng Wang", "Junbo Yan"]
+    assert paper["highlight_author"] == "Luo Wenyang"
+    assert paper["pdf_url"] == ""
+    assert "Camera-ready PDF coming soon" in str(paper["pdf_note"])
+    assert "Trust4RSI-Agent" in str(paper["venue"])
+    assert "Luo, Wenyang" in str(paper["bibtex"])
+
+    tracked_content = DEFAULT_RESEARCH_OUTPUT.read_text(encoding="utf-8")
+    assert generated_file.read_text(encoding="utf-8") == tracked_content, (
+        "web/research-data.js is out of sync with research/*.md; run scripts/build_research.py"
+    )
+    assert not CJK.search(tracked_content)
+    assert_clean_text(
+        tracked_content,
+        source="web/research-data.js",
+        extra_terms=extra_terms,
+        forbid_persona_split=True,
+    )
+
+
 def test_markdown_compiler_escapes_html_and_blocks_privacy_redlines(tmp_path):
     meta, body = parse_frontmatter(
         "---\ntitle: 'Test Note'\ndate: 2026.12\ncategory: Essay\n---\n\n"
@@ -125,18 +160,31 @@ def test_markdown_compiler_escapes_html_and_blocks_privacy_redlines(tmp_path):
     with pytest.raises(PrivacyViolationError):
         build_writing_entries(leaked_dir, denylist_terms=("ConfidentialOrg",))
 
+    leaked_research = tmp_path / "leaked_research"
+    leaked_research.mkdir()
+    (leaked_research / "paper.md").write_text(
+        "---\ntitle: Leak\ndate: 2027.02\nauthors: Luo Wenyang\nvenue: ConfidentialOrg Lab\n---\nAbstract.\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(PrivacyViolationError):
+        build_research_entries(leaked_research, denylist_terms=("ConfidentialOrg",))
 
-def test_writing_discussion_prompts_retrieve_matching_primary_memories():
+
+def test_research_and_writing_discussion_prompts_retrieve_matching_primary_memories():
     from persona_rag import PersonaMemoryEngine
 
     engine = PersonaMemoryEngine()
-    entries = {entry["slug"]: entry for entry in build_writing_entries(DEFAULT_WRITING_DIR)}
+    writing_entries = {entry["slug"]: entry for entry in build_writing_entries(DEFAULT_WRITING_DIR)}
+    research_entries = {entry["slug"]: entry for entry in build_research_entries(DEFAULT_RESEARCH_DIR)}
 
-    fuzzy_turn = engine.prepare_turn(str(entries["fuzzy-certainty-and-creative-agency"]["prompt"]))
+    paper_turn = engine.prepare_turn(str(research_entries["sacrifice-without-negotiation"]["prompt"]))
+    assert paper_turn.mode == "personal_rag"
+    assert paper_turn.memory_ids[0] == "multi_agent_paper_2026"
+
+    fuzzy_turn = engine.prepare_turn(str(writing_entries["fuzzy-certainty-and-creative-agency"]["prompt"]))
     assert fuzzy_turn.mode == "personal_rag"
     assert fuzzy_turn.memory_ids[0] == "future_vision_2027_and_creativity"
 
-    model_turn = engine.prepare_turn(str(entries["on-device-personal-counterpart"]["prompt"]))
+    model_turn = engine.prepare_turn(str(writing_entries["on-device-personal-counterpart"]["prompt"]))
     assert model_turn.mode == "personal_rag"
     assert "eastons_model_and_engineering" in model_turn.memory_ids[:2]
-

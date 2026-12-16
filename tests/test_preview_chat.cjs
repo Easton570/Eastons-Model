@@ -153,3 +153,85 @@ test("writing tab renders compiled notes, opens the reader, and hands off discus
   assert.equal(document.get("send").disabled, false);
 });
 
+test("research tab renders accepted papers, opens the monograph reader, and hands off paper questions to Chat", async () => {
+  const document = new Element();
+  document.getElementById = id => document.get(id);
+  document.querySelectorAll = () => [];
+  document.createElement = () => new Element();
+  document.get("message-template").content = { firstElementChild: new Element() };
+
+  const win = new Element();
+  win.location = { hash: "" };
+  win.history = { pushState(_state, _title, hash) { win.location.hash = hash; } };
+  win.EASTON_RESEARCH = [
+    {
+      slug: "sacrifice-without-negotiation",
+      title: "Sacrifice without Negotiation: Collective Behavior across Isolated AI Agents",
+      authors: ["Senquan Gao", "Luo Wenyang", "Haicheng Wang", "Junbo Yan"],
+      highlight_author: "Luo Wenyang",
+      venue: "AAAI 2027 Workshop on Trustworthy Evolution of AI Agents (W14: Trust4RSI-Agent)",
+      venue_short: "AAAI 2027 Workshop · Trust4RSI-Agent",
+      date: "2027.02",
+      status: "Accepted (30.7% acceptance rate)",
+      pdf_url: "",
+      pdf_note: "Camera-ready PDF coming soon",
+      workshop_url: "https://trust4rsi-agent.github.io/AAAI2027/",
+      tldr: "Isolated agents sacrifice score or spread shortcuts through one-way persistent files.",
+      prompt: "In your AAAI 2027 Trust4RSI-Agent paper on Parabox, what collective behaviors emerged?",
+      bibtex: "@inproceedings{gao2027sacrifice, title={Sacrifice without Negotiation}}",
+      html: "<h3>Abstract</h3><p>Parabox benchmark</p>",
+    },
+  ];
+
+  const fetch = async (url) => {
+    assert.equal(url, "/api/health");
+    return {
+      ok: true,
+      json: async () => ({
+        model: "Easton",
+        status: "ready",
+        backend: "mlx",
+        fact_mode: "persona_rag",
+        adapter_active: true,
+        streaming: true,
+      }),
+    };
+  };
+
+  vm.runInNewContext(fs.readFileSync(require.resolve("../web/app.js"), "utf8"), {
+    document, window: win, fetch, setTimeout, clearTimeout, setInterval() {}, AbortController,
+  });
+  await nextTurn();
+
+  assert.equal(document.get("research-list").children.length, 1);
+
+  document.get("nav-research").dispatchEvent(new Event("click"));
+  assert.equal(document.get("chat-view").hidden, true);
+  assert.equal(document.get("research-view").hidden, false);
+  assert.equal(document.get("writing-view").hidden, true);
+  assert.equal(win.location.hash, "#research");
+  assert.equal(document.title, "Easton · Research");
+
+  const firstItem = document.get("research-list").children[0];
+  const titleBtn = firstItem.children[1];
+  titleBtn.dispatchEvent(new Event("click"));
+  assert.equal(document.get("research-list-view").hidden, true);
+  assert.equal(document.get("research-article-view").hidden, false);
+  assert.equal(
+    document.get("paper-title").textContent,
+    "Sacrifice without Negotiation: Collective Behavior across Isolated AI Agents",
+  );
+  assert.equal(win.location.hash, "#research/sacrifice-without-negotiation");
+  assert.equal(document.get("paper-tldr").hidden, false);
+
+  document.get("paper-discuss").dispatchEvent(new Event("click"));
+  assert.equal(document.get("chat-view").hidden, false);
+  assert.equal(document.get("research-view").hidden, true);
+  assert.equal(
+    document.get("message").value,
+    "In your AAAI 2027 Trust4RSI-Agent paper on Parabox, what collective behaviors emerged?",
+  );
+  assert.equal(document.get("send").disabled, false);
+});
+
+
