@@ -81,9 +81,29 @@ if (typeof document !== "undefined") (() => {
   const suggestionButtons = [...document.querySelectorAll(".suggestion")];
 
   const navChat = document.getElementById("nav-chat");
+  const navResearch = document.getElementById("nav-research");
   const navWriting = document.getElementById("nav-writing");
   const avatarHome = document.getElementById("avatar-home");
   const chatView = document.getElementById("chat-view");
+
+  const researchView = document.getElementById("research-view");
+  const researchListView = document.getElementById("research-list-view");
+  const researchList = document.getElementById("research-list");
+  const researchArticleView = document.getElementById("research-article-view");
+  const researchBack = document.getElementById("research-back");
+  const paperMeta = document.getElementById("paper-meta");
+  const paperTitle = document.getElementById("paper-title");
+  const paperAuthors = document.getElementById("paper-authors");
+  const paperVenue = document.getElementById("paper-venue");
+  const paperLinks = document.getElementById("paper-links");
+  const paperBibtex = document.getElementById("paper-bibtex");
+  const paperBibtexText = document.getElementById("paper-bibtex-text");
+  const paperBibtexCopy = document.getElementById("paper-bibtex-copy");
+  const paperTldr = document.getElementById("paper-tldr");
+  const paperTldrText = document.getElementById("paper-tldr-text");
+  const paperBody = document.getElementById("paper-body");
+  const paperDiscuss = document.getElementById("paper-discuss");
+
   const writingView = document.getElementById("writing-view");
   const writingListView = document.getElementById("writing-list-view");
   const writingList = document.getElementById("writing-list");
@@ -94,6 +114,9 @@ if (typeof document !== "undefined") (() => {
   const articleBody = document.getElementById("article-body");
   const articleDiscuss = document.getElementById("article-discuss");
 
+  const researchEntries = (typeof window !== "undefined" && Array.isArray(window.EASTON_RESEARCH))
+    ? window.EASTON_RESEARCH
+    : [];
   const writingEntries = (typeof window !== "undefined" && Array.isArray(window.EASTON_WRITING))
     ? window.EASTON_WRITING
     : [];
@@ -111,12 +134,17 @@ if (typeof document !== "undefined") (() => {
   let modelName = "Easton";
   let baseChatTitle = "Easton — AI Digital Counterpart";
   let activeView = "chat";
+  let activePaper = null;
   let activeArticle = null;
   let streaming = false;
   let generationSettings = { temperature: 0.8, top_k: 50, max_new_tokens: 64, do_sample: true };
 
   function syncDocumentTitle() {
-    if (activeView === "writing") {
+    if (activeView === "research") {
+      document.title = activePaper
+        ? `${activePaper.title} — ${modelName}`
+        : `${modelName} · Research`;
+    } else if (activeView === "writing") {
       document.title = activeArticle
         ? `${activeArticle.title} — ${modelName}`
         : `${modelName} · Writing`;
@@ -141,7 +169,7 @@ if (typeof document !== "undefined") (() => {
     document.getElementById("brand-mark").textContent = modelName.charAt(0).toLowerCase();
     document.getElementById("welcome-title").textContent = isCounterpart ? "AI Counterpart" : `Chat with ${label}`;
     document.getElementById("welcome-description").textContent = isCounterpart
-      ? "Hi — I'm Easton's AI counterpart, grounded in curated personal memory and post-trained local weights. Replies are automated rather than live messages. Ask me about my transition into AI, multi-agent experiments, or anything else on your mind."
+      ? "Hi — I'm Easton's AI counterpart, grounded in curated personal memory and post-trained local weights. Replies are automated rather than live messages. Ask me about our AAAI 2027 Trust4RSI-Agent paper on Parabox, my transition into AI, or anything else on your mind."
       : `Start a conversation with ${label}.`;
     document.getElementById("powered-by").textContent = isCounterpart ? "AI counterpart" : `Powered by ${label}`;
     document.getElementById("model-note").textContent = preview
@@ -364,38 +392,315 @@ if (typeof document !== "undefined") (() => {
   }
 
   function setActiveNav(tab) {
-    const isChat = tab === "chat";
-    navChat.classList.toggle("is-active", isChat);
-    navWriting.classList.toggle("is-active", !isChat);
-    if (isChat) {
-      navChat.setAttribute("aria-current", "page");
-      navWriting.removeAttribute("aria-current");
-    } else {
-      navWriting.setAttribute("aria-current", "page");
-      navChat.removeAttribute("aria-current");
+    const items = [
+      [navChat, "chat"],
+      [navResearch, "research"],
+      [navWriting, "writing"],
+    ];
+    items.forEach(([el, name]) => {
+      const active = tab === name;
+      el.classList.toggle("is-active", active);
+      if (active) {
+        el.setAttribute("aria-current", "page");
+      } else {
+        el.removeAttribute("aria-current");
+      }
+    });
+  }
+
+  function handoffPromptToChat(prompt) {
+    showChatView(true);
+    if (prompt && !busy) {
+      input.value = prompt;
+      resizeInput();
+      updateSendButton();
+      input.focus();
+      if (typeof form.scrollIntoView === "function") {
+        form.scrollIntoView({ behavior: "smooth", block: "center" });
+      }
     }
   }
 
   function showChatView(syncUrl = true) {
     activeView = "chat";
+    activePaper = null;
     activeArticle = null;
     chatView.hidden = false;
+    researchView.hidden = true;
     writingView.hidden = true;
     setActiveNav("chat");
     syncDocumentTitle();
     if (syncUrl) updateHash("#chat");
   }
 
-  function showWritingIndex(syncUrl = true) {
-    activeView = "writing";
+  function showResearchIndex(syncUrl = true) {
+    activeView = "research";
+    activePaper = null;
     activeArticle = null;
     chatView.hidden = true;
+    researchView.hidden = false;
+    writingView.hidden = true;
+    researchListView.hidden = false;
+    researchArticleView.hidden = true;
+    setActiveNav("research");
+    syncDocumentTitle();
+    if (syncUrl) updateHash("#research");
+  }
+
+  function showWritingIndex(syncUrl = true) {
+    activeView = "writing";
+    activePaper = null;
+    activeArticle = null;
+    chatView.hidden = true;
+    researchView.hidden = true;
     writingView.hidden = false;
     writingListView.hidden = false;
     writingArticleView.hidden = true;
     setActiveNav("writing");
     syncDocumentTitle();
     if (syncUrl) updateHash("#writing");
+  }
+
+  function renderAuthorNodes(target, authors, highlightAuthor) {
+    target.replaceChildren();
+    const list = Array.isArray(authors) ? authors : [];
+    list.forEach((name, idx) => {
+      if (idx > 0) {
+        const sep = document.createElement("span");
+        sep.textContent = ", ";
+        target.appendChild(sep);
+      }
+      if (highlightAuthor && name === highlightAuthor) {
+        const selfNode = document.createElement("strong");
+        selfNode.className = "author-self";
+        selfNode.textContent = name;
+        target.appendChild(selfNode);
+      } else {
+        const span = document.createElement("span");
+        span.textContent = name;
+        target.appendChild(span);
+      }
+    });
+  }
+
+  function copyTextToClipboard(text, buttonEl) {
+    if (!text) return;
+    if (typeof navigator !== "undefined" && navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+      navigator.clipboard.writeText(text).then(() => {
+        buttonEl.textContent = "Copied";
+        setTimeout(() => { buttonEl.textContent = "Copy"; }, 1600);
+      }).catch(() => {});
+    }
+  }
+
+  function openPaper(slug, syncUrl = true) {
+    const entry = researchEntries.find((item) => item && item.slug === slug);
+    if (!entry) {
+      showResearchIndex(syncUrl);
+      return;
+    }
+    activeView = "research";
+    activePaper = entry;
+    activeArticle = null;
+    chatView.hidden = true;
+    researchView.hidden = false;
+    writingView.hidden = true;
+    researchListView.hidden = true;
+    researchArticleView.hidden = false;
+    setActiveNav("research");
+
+    paperMeta.textContent = [entry.date, entry.venue_short, entry.status].filter(Boolean).join(" · ");
+    paperTitle.textContent = entry.title;
+    renderAuthorNodes(paperAuthors, entry.authors, entry.highlight_author);
+    paperVenue.textContent = entry.venue || "";
+
+    paperLinks.replaceChildren();
+    paperBibtex.hidden = true;
+    paperBibtexText.textContent = entry.bibtex || "";
+
+    if (entry.pdf_url) {
+      const pdfLink = document.createElement("a");
+      pdfLink.className = "research-action-link";
+      pdfLink.href = entry.pdf_url;
+      pdfLink.target = "_blank";
+      pdfLink.rel = "noopener noreferrer";
+      pdfLink.textContent = "PDF ↗";
+      paperLinks.appendChild(pdfLink);
+    } else if (entry.pdf_note) {
+      const pdfNote = document.createElement("span");
+      pdfNote.className = "research-pdf-note";
+      pdfNote.textContent = entry.pdf_note;
+      paperLinks.appendChild(pdfNote);
+    }
+
+    if (entry.workshop_url) {
+      const wsLink = document.createElement("a");
+      wsLink.className = "research-action-link";
+      wsLink.href = entry.workshop_url;
+      wsLink.target = "_blank";
+      wsLink.rel = "noopener noreferrer";
+      wsLink.textContent = "Workshop ↗";
+      paperLinks.appendChild(wsLink);
+    }
+
+    if (entry.bibtex) {
+      const bibBtn = document.createElement("button");
+      bibBtn.type = "button";
+      bibBtn.className = "research-action-link";
+      bibBtn.textContent = "BibTeX";
+      bibBtn.addEventListener("click", () => {
+        paperBibtex.hidden = !paperBibtex.hidden;
+      });
+      paperLinks.appendChild(bibBtn);
+    }
+
+    if (entry.tldr) {
+      paperTldr.hidden = false;
+      paperTldrText.textContent = entry.tldr;
+    } else {
+      paperTldr.hidden = true;
+      paperTldrText.textContent = "";
+    }
+
+    paperBody.innerHTML = typeof entry.html === "string" ? entry.html : "";
+    paperDiscuss.hidden = !entry.prompt;
+    syncDocumentTitle();
+    if (syncUrl) updateHash(`#research/${encodeURIComponent(entry.slug)}`);
+    if (typeof window !== "undefined" && typeof window.scrollTo === "function") {
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
+  }
+
+  function renderResearchList() {
+    researchList.replaceChildren();
+    researchEntries.forEach((entry) => {
+      if (!entry || typeof entry.title !== "string") return;
+      const item = document.createElement("div");
+      item.className = "research-item";
+      item.setAttribute("role", "listitem");
+
+      const kicker = document.createElement("div");
+      kicker.className = "research-kicker";
+      const badge = document.createElement("span");
+      badge.className = "research-venue-badge";
+      badge.textContent = entry.venue_short || entry.venue || "";
+      kicker.appendChild(badge);
+      if (entry.status) {
+        const statusSpan = document.createElement("span");
+        statusSpan.textContent = `· ${entry.status}`;
+        kicker.appendChild(statusSpan);
+      }
+      item.appendChild(kicker);
+
+      const titleBtn = document.createElement("button");
+      titleBtn.type = "button";
+      titleBtn.className = "research-title-button";
+      titleBtn.textContent = entry.title;
+      titleBtn.addEventListener("click", () => { openPaper(entry.slug, true); });
+      item.appendChild(titleBtn);
+
+      const authorsRow = document.createElement("p");
+      authorsRow.className = "research-authors";
+      renderAuthorNodes(authorsRow, entry.authors, entry.highlight_author);
+      item.appendChild(authorsRow);
+
+      if (entry.venue) {
+        const venueRow = document.createElement("p");
+        venueRow.className = "research-venue";
+        venueRow.textContent = entry.venue;
+        item.appendChild(venueRow);
+      }
+
+      if (entry.tldr) {
+        const tldrRow = document.createElement("p");
+        tldrRow.className = "research-tldr";
+        tldrRow.textContent = entry.tldr;
+        item.appendChild(tldrRow);
+      }
+
+      const linksRow = document.createElement("div");
+      linksRow.className = "research-links";
+
+      const overviewBtn = document.createElement("button");
+      overviewBtn.type = "button";
+      overviewBtn.className = "research-action-link";
+      overviewBtn.textContent = "Paper overview →";
+      overviewBtn.addEventListener("click", () => { openPaper(entry.slug, true); });
+      linksRow.appendChild(overviewBtn);
+
+      if (entry.workshop_url) {
+        const wsLink = document.createElement("a");
+        wsLink.className = "research-action-link";
+        wsLink.href = entry.workshop_url;
+        wsLink.target = "_blank";
+        wsLink.rel = "noopener noreferrer";
+        wsLink.textContent = "Workshop ↗";
+        linksRow.appendChild(wsLink);
+      }
+
+      let inlineBibPanel = null;
+      if (entry.bibtex) {
+        inlineBibPanel = document.createElement("div");
+        inlineBibPanel.className = "bibtex-panel";
+        inlineBibPanel.hidden = true;
+
+        const bibHeader = document.createElement("div");
+        bibHeader.className = "bibtex-header";
+        const bibLabel = document.createElement("span");
+        bibLabel.textContent = "BibTeX Citation";
+        const bibCopy = document.createElement("button");
+        bibCopy.type = "button";
+        bibCopy.className = "bibtex-copy";
+        bibCopy.textContent = "Copy";
+        bibCopy.addEventListener("click", () => { copyTextToClipboard(entry.bibtex, bibCopy); });
+        bibHeader.appendChild(bibLabel);
+        bibHeader.appendChild(bibCopy);
+
+        const bibPre = document.createElement("pre");
+        bibPre.className = "bibtex-pre";
+        bibPre.textContent = entry.bibtex;
+
+        inlineBibPanel.appendChild(bibHeader);
+        inlineBibPanel.appendChild(bibPre);
+
+        const bibBtn = document.createElement("button");
+        bibBtn.type = "button";
+        bibBtn.className = "research-action-link";
+        bibBtn.textContent = "BibTeX";
+        bibBtn.addEventListener("click", () => {
+          inlineBibPanel.hidden = !inlineBibPanel.hidden;
+        });
+        linksRow.appendChild(bibBtn);
+      }
+
+      if (entry.prompt) {
+        const askBtn = document.createElement("button");
+        askBtn.type = "button";
+        askBtn.className = "research-action-link";
+        askBtn.textContent = "Ask Easton's model →";
+        askBtn.addEventListener("click", () => { handoffPromptToChat(entry.prompt); });
+        linksRow.appendChild(askBtn);
+      }
+
+      if (entry.pdf_url) {
+        const pdfLink = document.createElement("a");
+        pdfLink.className = "research-action-link";
+        pdfLink.href = entry.pdf_url;
+        pdfLink.target = "_blank";
+        pdfLink.rel = "noopener noreferrer";
+        pdfLink.textContent = "PDF ↗";
+        linksRow.appendChild(pdfLink);
+      } else if (entry.pdf_note) {
+        const pdfNote = document.createElement("span");
+        pdfNote.className = "research-pdf-note";
+        pdfNote.textContent = entry.pdf_note;
+        linksRow.appendChild(pdfNote);
+      }
+
+      item.appendChild(linksRow);
+      if (inlineBibPanel) item.appendChild(inlineBibPanel);
+      researchList.appendChild(item);
+    });
   }
 
   function openArticle(slug, syncUrl = true) {
@@ -405,8 +710,10 @@ if (typeof document !== "undefined") (() => {
       return;
     }
     activeView = "writing";
+    activePaper = null;
     activeArticle = entry;
     chatView.hidden = true;
+    researchView.hidden = true;
     writingView.hidden = false;
     writingListView.hidden = true;
     writingArticleView.hidden = false;
@@ -473,7 +780,12 @@ if (typeof document !== "undefined") (() => {
   function applyHashRoute() {
     if (typeof window === "undefined" || !window.location || typeof window.location.hash !== "string") return;
     const rawHash = window.location.hash.replace(/^#/, "");
-    if (rawHash === "writing") {
+    if (rawHash === "research") {
+      showResearchIndex(false);
+    } else if (rawHash.startsWith("research/")) {
+      const slug = decodeURIComponent(rawHash.slice("research/".length));
+      openPaper(slug, false);
+    } else if (rawHash === "writing") {
       showWritingIndex(false);
     } else if (rawHash.startsWith("writing/")) {
       const slug = decodeURIComponent(rawHash.slice("writing/".length));
@@ -484,24 +796,22 @@ if (typeof document !== "undefined") (() => {
   }
 
   navChat.addEventListener("click", () => { showChatView(true); });
+  navResearch.addEventListener("click", () => { showResearchIndex(true); });
   navWriting.addEventListener("click", () => { showWritingIndex(true); });
   avatarHome.addEventListener("click", (event) => {
     event.preventDefault();
     showChatView(true);
   });
+  researchBack.addEventListener("click", () => { showResearchIndex(true); });
+  paperBibtexCopy.addEventListener("click", () => {
+    copyTextToClipboard(activePaper ? activePaper.bibtex : "", paperBibtexCopy);
+  });
+  paperDiscuss.addEventListener("click", () => {
+    handoffPromptToChat(activePaper && typeof activePaper.prompt === "string" ? activePaper.prompt : "");
+  });
   writingBack.addEventListener("click", () => { showWritingIndex(true); });
   articleDiscuss.addEventListener("click", () => {
-    const prompt = activeArticle && typeof activeArticle.prompt === "string" ? activeArticle.prompt : "";
-    showChatView(true);
-    if (prompt && !busy) {
-      input.value = prompt;
-      resizeInput();
-      updateSendButton();
-      input.focus();
-      if (typeof form.scrollIntoView === "function") {
-        form.scrollIntoView({ behavior: "smooth", block: "center" });
-      }
-    }
+    handoffPromptToChat(activeArticle && typeof activeArticle.prompt === "string" ? activeArticle.prompt : "");
   });
   window.addEventListener("hashchange", applyHashRoute);
 
@@ -552,6 +862,7 @@ if (typeof document !== "undefined") (() => {
     if (!document.hidden) void checkHealth();
   });
 
+  renderResearchList();
   renderWritingList();
   applyHashRoute();
   resizeInput();

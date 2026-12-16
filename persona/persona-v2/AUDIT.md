@@ -8,8 +8,8 @@ truth for the cloud RAFT SFT + DPO post-training pipeline.
 
 1. **Zero confidential identifiers**: Employer, venture-fund, incubator, and startup
    names, specific job titles, work cities, due-diligence company names, internal
-   project/benchmark/model codenames, generalized personal-project and under-review
-   paper titles, phone numbers, email addresses, and personal LinkedIn URLs are
+   project/benchmark/model codenames, generalized non-public project names, unreleased
+   manuscripts, phone numbers, email addresses, and personal LinkedIn URLs are
    completely excluded from this bundle and all derived training/evaluation sets.
 2. **Unified first-person voice**: All memory units and boundary guardrails use
    natural first-person phrasing ("I" / "我"), eliminating third-person persona

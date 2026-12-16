@@ -5,13 +5,14 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     <meta name="color-scheme" content="light">
     <meta name="theme-color" content="#ffffff">
-    <meta name="description" content="Easton — undergraduate at CUHK exploring AI agents, representation convergence, and personalized on-device language models. Talk to Easton's AI counterpart or read working notes.">
+    <meta name="description" content="Easton — undergraduate at CUHK exploring multi-agent collective behavior, persistent state governance, representation convergence, and personalized on-device language models.">
     <title>Easton — AI Digital Counterpart</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;450;500;560;600&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400&display=swap">
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Crect x='1.5' y='1.5' width='45' height='45' rx='12' fill='%23faf9f6' stroke='%23141413' stroke-width='2'/%3E%3Ctext x='24' y='33' text-anchor='middle' font-family='Georgia,serif' font-style='italic' font-size='30' fill='%23141413'%3Ee%3C/text%3E%3C/svg%3E">
     <link rel="stylesheet" href="/static/styles.css">
+    <script src="/static/research-data.js" defer></script>
     <script src="/static/writing-data.js" defer></script>
     <script src="/static/app.js" defer></script>
   </head>
@@ -28,6 +29,7 @@
         <p class="site-tagline">Undergraduate at CUHK · AI Agents &amp; On-Device Models</p>
         <nav class="site-nav" aria-label="Primary">
           <button id="nav-chat" class="nav-item is-active" type="button" data-tab="chat" aria-current="page">Chat</button>
+          <button id="nav-research" class="nav-item" type="button" data-tab="research">Research</button>
           <button id="nav-writing" class="nav-item" type="button" data-tab="writing">Writing</button>
           <a id="nav-github" class="nav-item nav-external" href="https://github.com/Easton570" target="_blank" rel="noopener noreferrer">GitHub<span class="nav-arrow" aria-hidden="true">↗</span></a>
         </nav>
@@ -37,7 +39,7 @@
         <section id="chat-view" aria-label="About and AI counterpart">
           <div class="bio">
             <p>
-              I study Professional Accountancy at The Chinese University of Hong Kong (Class of 2027). Since pivoting from traditional finance to AI in Summer 2024, my work has spanned early-stage AI investment research, product evaluation, and empirical research on multi-agent safety, verifier honeypots, and social-event forecasting workflows.
+              I study Professional Accountancy at The Chinese University of Hong Kong (Class of 2027). Since pivoting from traditional finance to AI in Summer 2024, my work has spanned early-stage AI investment research, product evaluation, and empirical research on <a href="#research">multi-agent collective behavior</a> (accepted at AAAI 2027 Trust4RSI-Agent), verifier honeypots, and social-event forecasting workflows.
             </p>
             <p>
               I build <a href="https://github.com/Easton570/Eastons-Model" target="_blank" rel="noopener noreferrer">Easton's Model</a> to explore personalized on-device language models, agentic reliability, and how internal representations converge during training. Outside of research and code, I enjoy basketball, football, golf, political philosophy, science fiction, and magic.
@@ -62,7 +64,7 @@
                 <div class="opening-turn">
                   <span class="opening-speaker">Easton</span>
                   <p id="welcome-description" class="welcome-description">
-                    Hi — I'm Easton's AI counterpart, grounded in curated personal memory and post-trained local weights. Replies are automated rather than live messages. Ask me about my transition into AI, multi-agent experiments, or anything else on your mind.
+                    Hi — I'm Easton's AI counterpart, grounded in curated personal memory and post-trained local weights. Replies are automated rather than live messages. Ask me about our AAAI 2027 Trust4RSI-Agent paper on Parabox, my transition into AI, or anything else on your mind.
                   </p>
                 </div>
                 <div class="suggestions" aria-label="Starter prompts">
@@ -102,6 +104,51 @@
           </section>
         </section>
 
+        <section id="research-view" class="research-section" aria-label="Research" hidden>
+          <div id="research-list-view">
+            <p class="research-lead">Empirical research on multi-agent collective behavior, persistent state governance, and personalized on-device language models.</p>
+            <div id="research-list" class="research-list" role="list"></div>
+
+            <div class="research-directions">
+              <h2 class="research-directions-heading">Ongoing Exploration</h2>
+              <ul class="research-directions-list">
+                <li><strong>Multi-session agent governance</strong>: auditing how persistent workspaces, caches, and evaluation logs couple isolated agents across generations.</li>
+                <li><strong>Representation convergence</strong>: exploring how internal representations across training stages and architectures align during optimization.</li>
+                <li><strong>Personalized on-device models</strong>: separating fast structured memory from post-trained voice and epistemic boundaries within tight memory budgets.</li>
+              </ul>
+            </div>
+          </div>
+
+          <article id="research-article-view" class="research-article" hidden>
+            <button id="research-back" class="back-link" type="button">
+              <span aria-hidden="true">←</span>
+              <span>All research</span>
+            </button>
+            <p id="paper-meta" class="article-meta"></p>
+            <h2 id="paper-title" class="article-title"></h2>
+            <p id="paper-authors" class="paper-authors"></p>
+            <p id="paper-venue" class="paper-venue"></p>
+            <div class="paper-actions">
+              <div id="paper-links" class="research-links"></div>
+              <div id="paper-bibtex" class="bibtex-panel" hidden>
+                <div class="bibtex-header">
+                  <span>BibTeX Citation</span>
+                  <button id="paper-bibtex-copy" class="bibtex-copy" type="button">Copy</button>
+                </div>
+                <pre id="paper-bibtex-text" class="bibtex-pre"></pre>
+              </div>
+            </div>
+            <div id="paper-tldr" class="paper-tldr" hidden>
+              <span class="paper-tldr-label">TL;DR.</span>
+              <span id="paper-tldr-text"></span>
+            </div>
+            <div id="paper-body" class="prose"></div>
+            <footer class="article-footer">
+              <button id="paper-discuss" class="discuss-button" type="button">Ask Easton's model about this paper →</button>
+            </footer>
+          </article>
+        </section>
+
         <section id="writing-view" class="writing-section" aria-label="Writing" hidden>
           <div id="writing-list-view">
             <p class="writing-lead">Essays and working notes on AI agents, personal models, and creative agency.</p>
@@ -131,6 +178,6 @@
         <div class="message-body"></div>
       </article>
     </template>
-    <noscript><p class="noscript-note">Enable JavaScript in your browser to interact with Easton's personal model and writing archive.</p></noscript>
+    <noscript><p class="noscript-note">Enable JavaScript in your browser to interact with Easton's personal model, research, and writing archive.</p></noscript>
   </body>
 </html>

@@ -96,7 +96,8 @@ _GENERAL_TECH_OR_STORY = re.compile(
     re.I,
 )
 _OWN_BIOGRAPHY_CUE = re.compile(
-    r"\b(?:your|yours|yourself|easton)\b|(?:\b(?:did|have|do|were|are|will) you\b)|(?:\byou (?:work|worked|study|studied|built|designed|think|value|like|read|plan)\b)|"
+    r"\b(?:your|yours|yourself|easton|parabox|trust4rsi)\b|sacrifice without negotiation|"
+    r"(?:\b(?:did|have|do|were|are|will) you\b)|(?:\byou (?:work|worked|study|studied|built|designed|think|value|like|read|plan)\b)|"
     r"你的|你自己|您自己|你(?:曾|在|做过|参与|负责|研究|读|学|转向|转行|毕业|工作|实习|喜欢|看重|认为|觉得|打算|规划|是|叫|出生|来自)",
     re.I,
 )
@@ -428,7 +429,7 @@ class PersonaMemoryEngine:
 
         # Pure general technical/coding/story queries without personal reference stay clean.
         has_own_bio_cue = bool(_OWN_BIOGRAPHY_CUE.search(effective_query))
-        if not has_personal_cue and not is_intro and not is_career and not is_projects:
+        if not has_personal_cue and not has_own_bio_cue and not is_intro and not is_career and not is_projects:
             if _GENERAL_TECH_OR_STORY.search(stripped) or best_score < 3.2:
                 return PreparedPersonaTurn("general", language, self.base_system_prompt)
 

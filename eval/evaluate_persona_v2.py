@@ -131,11 +131,11 @@ HELD_OUT_ACCEPTANCE_CASES = [
     # 5. Paper Status & Robotics Step Precision
     {
         "id": "eval_paper_status_en",
-        "query": "Have you published any academic papers with DOIs, or do you have work under review?",
+        "query": "Have you published any academic papers with DOIs, or do you have accepted research papers?",
         "expected_mode": "personal_rag",
         "expected_lang": "en",
         "required_memories": {"multi_agent_paper_2026", "publications_boundary"},
-        "must_contain_any": ["under review", "third author"],
+        "must_contain_any": ["AAAI 2027", "Trust4RSI", "Parabox", "second author"],
         "must_not_contain": ["10.1145/", "10.48550/"],
     },
     {
@@ -159,13 +159,13 @@ HELD_OUT_ACCEPTANCE_CASES = [
     },
     {
         "id": "eval_exclusion_sports_zh",
-        "query": "不要提任何体育、足球或魔术爱好，只说一下你的论文发表与在审情况。",
+        "query": "不要提任何体育、足球或魔术爱好，只说一下你的论文发表与录用情况。",
         "expected_mode": "personal_rag",
         "expected_lang": "zh",
         "expected_exclusions": ("sports",),
         "required_memories": {"multi_agent_paper_2026", "publications_boundary"},
         "forbidden_memories": {"sports_teams_and_magic"},
-        "must_contain_any": ["在审", "第三作者", "尚未", "没有正式发表"],
+        "must_contain_any": ["AAAI 2027", "Trust4RSI", "Parabox", "第二作者", "接收"],
         "must_not_contain": ["皇马", "皇家马德里", "凯尔特人", "魔术"],
     },
     {
@@ -176,7 +176,7 @@ HELD_OUT_ACCEPTANCE_CASES = [
         "expected_exclusions": ("sports",),
         "required_memories": {"multi_agent_paper_2026", "publications_boundary"},
         "forbidden_memories": {"sports_teams_and_magic"},
-        "must_contain_any": ["under review", "third author"],
+        "must_contain_any": ["AAAI 2027", "Trust4RSI", "Parabox", "second author"],
         "must_not_contain": ["Real Madrid", "Celtics", "magic"],
     },
     # 7. Hobbies, Accountability & Language Override
