@@ -1,0 +1,18 @@
+[project]
+name = "eastons-model"
+version = "2.2.0"
+description = "Minimalist academic personal website and Apple Silicon MLX AI counterpart (Easton Persona v2)."
+readme = "README.md"
+requires-python = ">=3.11"
+license = { file = "LICENSE" }
+dependencies = [
+    "fastapi>=0.115,<1",
+    "pydantic>=2.7,<3",
+    "uvicorn>=0.30,<1",
+    "httpx>=0.27,<1",
+    "safetensors>=0.4,<1",
+    "regex>=2024.0",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

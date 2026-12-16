@@ -1,4 +1,4 @@
-"""Easton local chat runtime, powered by Qwen and independent of research models."""
+"""Easton local chat runtime powered by Apple Silicon MLX and Persona v2 memory."""
 
 from __future__ import annotations
 
@@ -19,16 +19,8 @@ MODEL_ID = "mlx-community/Qwen3-4B-Instruct-2507-4bit"
 ROOT = Path(__file__).resolve().parent
 DEFAULT_CONTEXT_LENGTH = 4096
 DEFAULT_MODEL_PATH = ROOT / "models" / "qwen3-4b-instruct-2507-4bit"
-DEFAULT_RELEASE_FACTS_PATH = ROOT / "persona" / "grounded-release-v1"
 DEFAULT_PERSONA_V2_PATH = ROOT / "persona" / "persona-v2"
-DEFAULT_SYSTEM_PROMPT_PATH = DEFAULT_RELEASE_FACTS_PATH / "general-system.en.txt"
-# Retained only for controlled comparisons with the original assistant.
-BASELINE_SYSTEM_PROMPT = (
-    "You are Easton, a helpful assistant based on Qwen3-4B-Instruct-2507. "
-    "Reply in the user's language unless asked otherwise. "
-    "If asked about your origin, explain that Easton is this application's name "
-    "and Qwen is the underlying pretrained model."
-)
+DEFAULT_SYSTEM_PROMPT_PATH = DEFAULT_PERSONA_V2_PATH / "system.en.txt"
 
 
 def load_system_prompt(path=DEFAULT_SYSTEM_PROMPT_PATH):
@@ -53,42 +45,24 @@ class ApprovedReply:
     history: list[tuple[str, str]]
     message: str
     mode: str
-    fact_ids: tuple[str, ...]
+    fact_ids: tuple[str, ...] = ()
 
 
-def completed_training_status(model_path, report_root=ROOT / "reports"):
-    """Read completion evidence separately from biography; never infer activation."""
-    model_config = Path(model_path).resolve() / "config.json"
-    expected = hashlib.sha256(model_config.read_bytes()).hexdigest()
-    for path in sorted(Path(report_root).glob("persona-terminal-*/train/run.json"), reverse=True):
-        try:
-            record = json.loads(path.read_text())
-            worker = record.get("worker_result", {})
-            config = record.get("config", {})
-            if (record.get("status") == "passed" and worker.get("status") == "completed"
-                    and record.get("input_fingerprints", {}).get(str(model_config)) == expected
-                    and worker.get("microsteps_completed", 0) > 0
-                    and worker.get("microsteps_completed") == config.get("training_microsteps")
-                    and worker.get("optimizer_updates") == config.get("training_updates")):
-                return {"completed": True, "run": path.parent.parent.name}
-        except (OSError, ValueError, TypeError):
-            continue
-    return {"completed": False, "run": None}
-
-
-def render_runtime_status(language, training_status, adapter_path=None):
-    """Describe this running process, not a desired or previously tested model."""
+def render_runtime_status(language: str, adapter_path=None) -> str:
+    """Describe this running process honestly without inventing unverified claims."""
     if language == "zh":
-        training = ("本地有已完成的微调训练记录。" if training_status.get("completed")
-                    else "我暂时不能确认本地微调训练是否已完成。")
-        serving = ("当前聊天已加载一个适配器。" if adapter_path is not None
-                   else "当前聊天使用基础模型，未加载微调适配器。")
-        return training + serving + "训练完成不等于回答质量已通过验收。"
-    training = ("A completed local fine-tuning run is recorded. " if training_status.get("completed")
-                else "I cannot confirm that local fine-tuning has completed. ")
-    serving = ("This chat has an adapter loaded. " if adapter_path is not None
-               else "This chat uses the base model with no fine-tuned adapter loaded. ")
-    return training + serving + "Training completion does not establish answer-quality acceptance."
+        serving = (
+            "当前对话已加载微调 LoRA 适配器。"
+            if adapter_path is not None
+            else "当前对话运行在基础量化模型上，未加载微调适配器。"
+        )
+        return serving + "本地运行状态与回答内容相互独立。"
+    serving = (
+        "This chat has a fine-tuned LoRA adapter loaded. "
+        if adapter_path is not None
+        else "This chat uses the quantized base model with no fine-tuned adapter loaded. "
+    )
+    return serving + "Runtime adapter status is reported directly from the active server process."
 
 
 @dataclass
@@ -100,8 +74,17 @@ class PreparedPrompt:
     memory_ids: tuple[str, ...] = ()
 
 
-def prepare_prompt(tokenizer, history, message, max_new_tokens, context_length, *, system_prompt,
-                   temperature_cap=None, memory_ids=()):
+def prepare_prompt(
+    tokenizer,
+    history,
+    message,
+    max_new_tokens,
+    context_length,
+    *,
+    system_prompt,
+    temperature_cap=None,
+    memory_ids=(),
+):
     """Keep complete recent turns and reserve room for the generated answer."""
     budget = context_length - max_new_tokens
     kept = list(history)
@@ -113,9 +96,17 @@ def prepare_prompt(tokenizer, history, message, max_new_tokens, context_length, 
                 {"role": "assistant", "content": assistant},
             ])
         messages.append({"role": "user", "content": message})
-        tokens = tokenizer.apply_chat_template(messages, tokenize=True, add_generation_prompt=True, return_dict=False)
+        tokens = tokenizer.apply_chat_template(
+            messages, tokenize=True, add_generation_prompt=True, return_dict=False
+        )
         if len(tokens) <= budget:
-            return PreparedPrompt(list(tokens), kept, message, temperature_cap=temperature_cap, memory_ids=tuple(memory_ids))
+            return PreparedPrompt(
+                list(tokens),
+                kept,
+                message,
+                temperature_cap=temperature_cap,
+                memory_ids=tuple(memory_ids),
+            )
         if not kept:
             raise PromptTooLong("This message is too long for the model's context. Shorten it and try again.")
         kept.pop(0)
@@ -207,9 +198,6 @@ def validate_adapter_path(adapter_path, model_path, *, system_prompt_path=None):
             "The adapter must target q_proj, k_proj, v_proj, o_proj, or configured MLP projections without duplicate keys."
         )
 
-    # MLX rejects incompatible supplied tensors, but accepts missing tensors.
-    # Inspect the small safetensors header so an incomplete checkpoint cannot
-    # leave randomly initialized LoRA parameters active during serving.
     with weights_path.open("rb") as stream:
         raw_length = stream.read(8)
         if len(raw_length) != 8:
@@ -249,21 +237,22 @@ def validate_adapter_path(adapter_path, model_path, *, system_prompt_path=None):
 class QwenRuntime:
     """One resident quantized model; call from a single dedicated worker thread."""
 
-    def __init__(self, model_path=None, context_length=DEFAULT_CONTEXT_LENGTH, *, adapter_path=None,
-                 system_prompt_path=None, fact_mode="off", facts_path=None):
-        if fact_mode not in {"off", "grounded", "persona_rag"}:
-            raise ValueError("EASTON_FACT_MODE must be 'off', 'grounded', or 'persona_rag'.")
-        self.grounded_responder = None
+    def __init__(
+        self,
+        model_path=None,
+        context_length=DEFAULT_CONTEXT_LENGTH,
+        *,
+        adapter_path=None,
+        system_prompt_path=None,
+        fact_mode="off",
+        facts_path=None,
+    ):
+        if fact_mode not in {"off", "persona_rag"}:
+            raise ValueError("EASTON_FACT_MODE must be 'off' or 'persona_rag'.")
         self.persona_engine = None
-        if fact_mode == "grounded":
-            if adapter_path is not None or system_prompt_path is not None:
-                raise ValueError("The grounded candidate uses the base model and its verified general prompt only.")
-            from grounded_persona import GroundedResponder
-            bundle = Path(facts_path or DEFAULT_RELEASE_FACTS_PATH).resolve()
-            self.grounded_responder = GroundedResponder(bundle)
-            system_prompt_path = bundle / "general-system.en.txt"
-        elif fact_mode == "persona_rag":
+        if fact_mode == "persona_rag":
             from persona_rag import PersonaMemoryEngine
+
             bundle = Path(facts_path or DEFAULT_PERSONA_V2_PATH).resolve()
             self.persona_engine = PersonaMemoryEngine(bundle)
             if system_prompt_path is None:
@@ -274,22 +263,20 @@ class QwenRuntime:
         self.system_prompt = load_system_prompt() if system_prompt_path is None else load_system_prompt(selected_prompt)
         path = Path(model_path or DEFAULT_MODEL_PATH).expanduser().resolve()
         if not (path / "config.json").is_file() or not (path / "model.safetensors").is_file():
-            raise FileNotFoundError(f"Easton model weights are missing at {path}. Run download_easton.py first.")
+            raise FileNotFoundError(
+                f"Easton model weights are missing at {path}. Run python3 scripts/download_weights.py first."
+            )
         if not 1024 <= context_length <= 4096:
             raise ValueError("QWEN_CONTEXT_LENGTH must be between 1024 and 4096 on this local setup.")
         self.adapter_path = validate_adapter_path(adapter_path, path, system_prompt_path=selected_prompt)
-        self.training_status = completed_training_status(path) if fact_mode in {"grounded", "persona_rag"} else {}
-        # Imports stay here so research tests and GPT startup do not require MLX.
+
         import mlx.core as mx
-        from mlx_lm import load
-        from mlx_lm import stream_generate
+        from mlx_lm import load, stream_generate
         from mlx_lm.sample_utils import make_sampler
 
         if not mx.metal.is_available():
             raise RuntimeError("The Easton runtime requires Apple Silicon with Metal available.")
         mx.set_cache_limit(128 * 1024 * 1024)
-        # Keep the quantized working set resident between turns on an 8GB Mac.
-        # MLX LM temporarily raises this during generation, then restores it.
         resident_budget = 0 if os.environ.get("QWEN_KEEP_RESIDENT") == "0" else min(
             3 * 1024**3, mx.device_info()["max_recommended_working_set_size"],
         )
@@ -303,11 +290,7 @@ class QwenRuntime:
         self.stream_generate = stream_generate
         self.make_sampler = make_sampler
         self.context_length = context_length
-        fact_bundle = (
-            self.grounded_responder.manifest["bundle_version"] if self.grounded_responder
-            else self.persona_engine.manifest["bundle_version"] if self.persona_engine
-            else None
-        )
+        fact_bundle = "persona-v2" if self.persona_engine else None
         defaults = (
             {"temperature": 0.45, "top_k": 20, "max_new_tokens": 384, "do_sample": True}
             if fact_mode == "persona_rag"
@@ -331,35 +314,19 @@ class QwenRuntime:
 
     def prepare(self, payload):
         history = [(turn.user, turn.assistant) for turn in payload.history]
-        responder = getattr(self, "grounded_responder", None)
-        if responder is not None:
-            decision = responder.route(payload.message, history)
-            responder.validate_decision(decision)
-            if decision.mode != "general":
-                answer = (render_runtime_status(decision.language, self.training_status, self.adapter_path)
-                          if decision.mode == "status" else decision.reply)
-                if not isinstance(answer, str) or not answer.strip():
-                    raise ValueError("The grounded responder did not supply a complete reply.")
-                # Never truncate a number, a negation, or a qualification.
-                if len(self.tokenizer.encode(answer, add_special_tokens=False)) > payload.max_new_tokens:
-                    answer = ("请一次问一个具体问题，或提高回答长度上限。" if decision.language == "zh"
-                              else "Please ask one specific question at a time or increase the answer limit.")
-                    if len(self.tokenizer.encode(answer, add_special_tokens=False)) > payload.max_new_tokens:
-                        raise AnswerBudgetTooSmall("Increase max_new_tokens to fit a complete approved reply.")
-                return ApprovedReply(answer, history[-31:], payload.message, decision.mode, decision.fact_ids)
         calculation = calculate_exact(payload.message)
         if calculation is not None:
             if len(self.tokenizer.encode(calculation, add_special_tokens=False)) > payload.max_new_tokens:
                 raise AnswerBudgetTooSmall("Increase max_new_tokens to fit the complete calculation result.")
-            return ApprovedReply(calculation, history[-31:], payload.message, "arithmetic", ())
+            return ApprovedReply(calculation, history[-31:], payload.message, "arithmetic")
         persona_engine = getattr(self, "persona_engine", None)
         if persona_engine is not None:
             turn = persona_engine.prepare_turn(payload.message, history)
             if turn.mode == "status":
-                answer = render_runtime_status(turn.language, self.training_status, self.adapter_path)
+                answer = render_runtime_status(turn.language, self.adapter_path)
                 if len(self.tokenizer.encode(answer, add_special_tokens=False)) > payload.max_new_tokens:
                     raise AnswerBudgetTooSmall("Increase max_new_tokens to fit a complete status reply.")
-                return ApprovedReply(answer, history[-31:], payload.message, "status", ())
+                return ApprovedReply(answer, history[-31:], payload.message, "status")
             return prepare_prompt(
                 self.tokenizer,
                 history,
@@ -371,8 +338,11 @@ class QwenRuntime:
                 memory_ids=turn.memory_ids,
             )
         return prepare_prompt(
-            self.tokenizer, history,
-            payload.message, payload.max_new_tokens, self.context_length,
+            self.tokenizer,
+            history,
+            payload.message,
+            payload.max_new_tokens,
+            self.context_length,
             system_prompt=self.system_prompt,
         )
 
@@ -384,26 +354,32 @@ class QwenRuntime:
             if stop.is_set():
                 return
             yield {
-                "type": "done", "reply": prepared.reply,
-                "history": [{"user": u, "assistant": a} for u, a in
-                            prepared.history + [(prepared.message, prepared.reply)]],
-                "prompt_tokens": 0, "generation_tokens": 0,
-                "generation_tps": 0.0, "peak_memory_gb": 0.0,
+                "type": "done",
+                "reply": prepared.reply,
+                "history": [
+                    {"user": u, "assistant": a}
+                    for u, a in prepared.history + [(prepared.message, prepared.reply)]
+                ],
+                "prompt_tokens": 0,
+                "generation_tokens": 0,
+                "generation_tps": 0.0,
+                "peak_memory_gb": 0.0,
             }
             return
         temp = payload.temperature if payload.do_sample else 0.0
         temp_cap = getattr(prepared, "temperature_cap", None)
         if payload.do_sample and temp_cap is not None:
             temp = min(temp, temp_cap)
-        sampler = self.make_sampler(
-            temp=temp,
-            top_p=0.8, top_k=payload.top_k,
-        )
+        sampler = self.make_sampler(temp=temp, top_p=0.8, top_k=payload.top_k)
         pieces = []
         last = None
         generation = self.stream_generate(
-            self.model, self.tokenizer, prompt=prepared.tokens,
-            max_tokens=payload.max_new_tokens, sampler=sampler, prefill_step_size=256,
+            self.model,
+            self.tokenizer,
+            prompt=prepared.tokens,
+            max_tokens=payload.max_new_tokens,
+            sampler=sampler,
+            prefill_step_size=256,
         )
         try:
             for result in generation:
@@ -418,7 +394,8 @@ class QwenRuntime:
             answer = "".join(pieces)
             history = prepared.history + [(prepared.message, answer)]
             yield {
-                "type": "done", "reply": answer,
+                "type": "done",
+                "reply": answer,
                 "history": [{"user": u, "assistant": a} for u, a in history[-32:]],
                 "prompt_tokens": len(prepared.tokens),
                 "generation_tokens": getattr(last, "generation_tokens", 0),
@@ -431,15 +408,13 @@ class QwenRuntime:
 
 
 def load_qwen_runtime():
-    # Startup is local-only. Network access belongs to the explicit download script.
     os.environ.setdefault("HF_HUB_OFFLINE", "1")
-    fact_mode = os.environ.get("EASTON_FACT_MODE", "grounded")
-    default_facts = DEFAULT_PERSONA_V2_PATH if fact_mode == "persona_rag" else DEFAULT_RELEASE_FACTS_PATH
+    fact_mode = os.environ.get("EASTON_FACT_MODE", "persona_rag")
     return QwenRuntime(
         model_path=os.environ.get("QWEN_MODEL_PATH"),
         context_length=int(os.environ.get("QWEN_CONTEXT_LENGTH", DEFAULT_CONTEXT_LENGTH)),
         adapter_path=os.environ.get("QWEN_ADAPTER_PATH"),
         system_prompt_path=os.environ.get("QWEN_SYSTEM_PROMPT_PATH"),
         fact_mode=fact_mode,
-        facts_path=os.environ.get("EASTON_FACTS_PATH") or default_facts,
+        facts_path=os.environ.get("EASTON_FACTS_PATH") or DEFAULT_PERSONA_V2_PATH,
     )

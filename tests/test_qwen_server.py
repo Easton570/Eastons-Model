@@ -214,3 +214,35 @@ def test_missing_persona_fails_startup_without_loading_mlx(monkeypatch):
     with pytest.raises(FileNotFoundError, match="persona file is missing"):
         with TestClient(application):
             pytest.fail("A server with a missing persona must not become ready.")
+
+
+def test_index_and_static_assets_are_served(app):
+    with TestClient(app) as client:
+        index_res = client.get("/")
+        assert index_res.status_code == 200
+        assert "text/html" in index_res.headers["content-type"]
+        css_res = client.get("/static/styles.css")
+        assert css_res.status_code == 200
+        assert client.get("/static/nonexistent.js").status_code == 404
+
+
+@pytest.mark.parametrize("body", [
+    {},
+    {"message": ""},
+    {"message": "   \n\t "},
+    {"message": "x" * 4001},
+    {"message": 123},
+    {"message": "Hi", "unknown": True},
+    {"message": "Hi", "history": [{"user": "Hi", "assistant": "Hello"}] * 33},
+    {"message": "Hi", "temperature": -0.1},
+    {"message": "Hi", "temperature": 2.1},
+    {"message": "Hi", "temperature": True},
+    {"message": "Hi", "max_new_tokens": 0},
+    {"message": "Hi", "max_new_tokens": 513},
+    {"message": "Hi", "do_sample": "true"},
+])
+def test_invalid_payloads_return_422_before_inference(app, body):
+    with TestClient(app) as client:
+        assert client.post("/api/chat", json=body).status_code == 422
+        assert client.post("/api/chat/stream", json=body).status_code == 422
+

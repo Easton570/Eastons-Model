@@ -19,7 +19,7 @@ RELEASE_URL = f"https://github.com/{REPOSITORY}/releases/download/{RELEASE_TAG}"
 MANIFEST_NAME = "easton-manifest.json"
 # Pin the immutable release manifest to this source revision.
 MANIFEST_SHA256 = "bdc585c7094da868bfebe9e46aecd77eb427da3d0b22bd1f1fc8f06d6908160b"
-DEFAULT_MODEL_PATH = Path(__file__).resolve().parent / "models" / "qwen3-4b-instruct-2507-4bit"
+DEFAULT_MODEL_PATH = Path(__file__).resolve().parents[1] / "models" / "qwen3-4b-instruct-2507-4bit"
 BLOCK_SIZE = 8 * 1024**2
 ALLOWED_FILES = {
     "config.json", "generation_config.json", "model.safetensors.index.json",
@@ -89,6 +89,8 @@ def matches(path, entry):
 
 
 def open_asset(url):
+    if not isinstance(url, str) or not url.startswith("https://"):
+        raise ValueError("Release asset downloads require an HTTPS URL.")
     request = Request(url, headers={"User-Agent": "Easton-Model-Downloader/1.0"})
     cafile = os.environ.get("SSL_CERT_FILE")
     if not cafile and sys.platform == "darwin" and Path("/etc/ssl/cert.pem").is_file():
