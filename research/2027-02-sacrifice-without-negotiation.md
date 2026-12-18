@@ -1,4 +1,5 @@
 ---
+kind: publication
 title: "Sacrifice without Negotiation: Collective Behavior across Isolated AI Agents"
 authors: Senquan Gao, Luo Wenyang, Haicheng Wang, Junbo Yan
 highlight_author: Luo Wenyang
