@@ -1,26 +1,30 @@
 # Research Archive
 
-Place accepted papers and technical preprints in this directory as Markdown files with frontmatter:
+Place accepted papers (`kind: publication`) and ongoing exploratory working reports (`kind: exploration`) in this directory as Markdown files with frontmatter:
 
 ```markdown
 ---
-title: Paper Title
-authors: First Author, Luo Wenyang, Third Author
+kind: publication # or 'exploration' for living working reports
+title: Paper or Working Report Title
+authors: First Author, Luo Wenyang
 highlight_author: Luo Wenyang
-venue: Full Conference or Workshop Name
-venue_short: Short Venue Badge
+venue: Full Venue Name or Interim Technical Report Label
+venue_short: Short Badge Label
 date: 2027.02
 status: Accepted
-pdf_url:
-pdf_note: Camera-ready PDF coming soon
-workshop_url: https://example.org/
-slug: paper-slug
-bibtex_key: author2027slug
+pdf_url: https://example.org/report.pdf
+pdf_note:
+code_url: https://github.com/Easton570/repo-name
+workshop_url:
+slug: entry-slug
+bibtex_key: easton2026slug
+bibtex_type: inproceedings # or 'misc'
+bibtex_howpublished:
 tldr: One-sentence TL;DR shown on the Research index.
 prompt: Starter question handed off to the Chat tab.
 ---
 
-Write the paper overview (Abstract, Methodology, Key Findings) in standard Markdown.
+Write the overview (Abstract, Methodology, Key Findings, or Open Questions) in standard Markdown.
 ```
 
 Compile `web/research-data.js` (with automatic `training.privacy_guard` scanning):

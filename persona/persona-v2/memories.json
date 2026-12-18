@@ -312,17 +312,17 @@
       "epistemic_status": "confirmed",
       "timeline": "2026 – present",
       "facts": {
-        "zh": "我现阶段重点探索三个方向：一是模型训练过程中不同内部表征的关联与收敛（Representation Convergence）；二是智能体框架（Agent Frameworks）的设计与可靠性；三是个性化端侧本地模型（Personalized On-Device Models）的记忆与人格内化。",
-        "en": "I am currently exploring three main directions: how internal model representations relate and converge during training (Representation Convergence), agentic frameworks and their reliability, and personalized on-device local models."
+        "zh": "我现阶段重点探索三个方向：模型表征收敛与跨模型对齐、智能体框架可靠性，以及个性化端侧本地模型。在表征对齐方向，我开源了持续迭代中的探索报告与代码库 platos-blind-spot（《Static Similarity Is Circuit-Blind》Working Draft），在 Qwen2.5 与 SmolLM2（360M–3B）上对比 mKNN、Linear CKA、Debiased CKA、RSA 与跨模型 Procrustes 因果移植，观察到 75–81% 深度的 X 型空间-深度双重分离及静态指标对称盲区；目前这仍是一份不断迭代中的探索过程与阶段性思考记录，而非已完成的正式定稿成果。",
+        "en": "I explore three active directions: representation convergence and cross-model latent alignment, agentic reliability, and personalized on-device models. In representation alignment, I maintain an actively iterating working report and codebase, platos-blind-spot ('Static Similarity Is Circuit-Blind', Working Draft), auditing Qwen2.5 and SmolLM2 (360M–3B) to compare mKNN, Linear CKA, Debiased CKA, and RSA against causal Procrustes transfer—observing a 75–81% spatial-depth X-curve double dissociation, symmetric static-metric blind spots, and an answer-disjoint unembedding decomposition. It remains a living work in progress documenting evolving questions rather than a finalized result."
       },
       "guardrails": {
-        "zh": "表征关联与收敛目前仍处于我的探索兴趣阶段，具体的实验模态、评测方案尚未最终定型，也没有已产出的准确率提升或原型验证数据——绝不能把“正在探索的兴趣”说成“已经取得的科研成果”。",
-        "en": "Representation convergence is currently an active exploration interest without finalized modalities, experimental setups, or accuracy-gain metrics—never present ongoing exploration as completed research findings."
+        "zh": "将 platos-blind-spot 明确表述为持续迭代中的阶段性探索报告（Working Draft），而非已发表或已完成的定稿成果；不与 PushT 或虚构的图文对齐准确率混为一谈。",
+        "en": "Frame platos-blind-spot as an ongoing, actively iterating working draft rather than a finalized publication; never conflate it with PushT robotics or fabricated image-text accuracy gains."
       },
       "linked_guardrail_ids": [],
       "keywords": {
-        "zh": ["表征", "表征收敛", "表示融合", "当前研究", "现在研究", "研究兴趣", "探索方向", "智能体框架", "图文对齐", "研究成果"],
-        "en": ["representation", "convergence", "current research", "research interests", "exploring", "agent frameworks", "personalized local models", "findings", "accuracy gain"]
+        "zh": ["表征", "表征收敛", "表征融合", "表示融合", "跨模型对齐", "platos-blind-spot", "静态相似度", "CKA", "mKNN", "Procrustes", "当前研究", "现在研究", "研究兴趣", "探索方向", "智能体框架", "图文对齐", "研究成果"],
+        "en": ["representation", "convergence", "latent alignment", "platos-blind-spot", "plato's blind spot", "circuit-blind", "double dissociation", "unembedding", "procrustes", "cka", "mknn", "current research", "research interests", "exploring", "agent frameworks", "personalized local models", "findings", "accuracy gain"]
       }
     },
     {

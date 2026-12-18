@@ -113,15 +113,26 @@ def test_research_bundle_is_english_privacy_clean_and_in_sync(tmp_path):
     extra_terms = load_local_denylist()
     generated_file = tmp_path / "research-data.js"
     entries = write_research_bundle(DEFAULT_RESEARCH_DIR, generated_file, denylist_terms=extra_terms)
-    assert len(entries) >= 1
-    paper = entries[0]
-    assert paper["slug"] == "sacrifice-without-negotiation"
+    assert len(entries) >= 2
+    by_slug = {entry["slug"]: entry for entry in entries}
+
+    paper = by_slug["sacrifice-without-negotiation"]
+    assert paper["kind"] == "publication"
     assert paper["authors"] == ["Senquan Gao", "Luo Wenyang", "Haicheng Wang", "Junbo Yan"]
     assert paper["highlight_author"] == "Luo Wenyang"
     assert paper["pdf_url"] == ""
     assert "Camera-ready PDF coming soon" in str(paper["pdf_note"])
     assert "Trust4RSI-Agent" in str(paper["venue"])
     assert "Luo, Wenyang" in str(paper["bibtex"])
+
+    report = by_slug["platos-blind-spot"]
+    assert report["kind"] == "exploration"
+    assert report["authors"] == ["Easton"]
+    assert report["highlight_author"] == "Easton"
+    assert str(report["pdf_url"]).endswith("/platos_blind_spot_report.pdf")
+    assert report["code_url"] == "https://github.com/Easton570/platos-blind-spot"
+    assert str(report["bibtex"]).startswith("@misc{easton2026circuitblind,")
+    assert "Ongoing Exploration" in str(report["status"])
 
     tracked_content = DEFAULT_RESEARCH_OUTPUT.read_text(encoding="utf-8")
     assert generated_file.read_text(encoding="utf-8") == tracked_content, (
@@ -169,6 +180,15 @@ def test_markdown_compiler_escapes_html_and_blocks_privacy_redlines(tmp_path):
     with pytest.raises(PrivacyViolationError):
         build_research_entries(leaked_research, denylist_terms=("ConfidentialOrg",))
 
+    unsafe_research = tmp_path / "unsafe_research"
+    unsafe_research.mkdir()
+    (unsafe_research / "bad_code.md").write_text(
+        "---\nkind: exploration\ntitle: Draft\ndate: 2026.12\nauthors: Easton\nvenue: Draft\ncode_url: javascript:alert(1)\n---\nBody.\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="Unsafe code_url"):
+        build_research_entries(unsafe_research, denylist_terms=())
+
 
 def test_research_and_writing_discussion_prompts_retrieve_matching_primary_memories():
     from persona_rag import PersonaMemoryEngine
@@ -180,6 +200,10 @@ def test_research_and_writing_discussion_prompts_retrieve_matching_primary_memor
     paper_turn = engine.prepare_turn(str(research_entries["sacrifice-without-negotiation"]["prompt"]))
     assert paper_turn.mode == "personal_rag"
     assert paper_turn.memory_ids[0] == "multi_agent_paper_2026"
+
+    report_turn = engine.prepare_turn(str(research_entries["platos-blind-spot"]["prompt"]))
+    assert report_turn.mode == "personal_rag"
+    assert report_turn.memory_ids[0] == "current_research_exploration"
 
     fuzzy_turn = engine.prepare_turn(str(writing_entries["fuzzy-certainty-and-creative-agency"]["prompt"]))
     assert fuzzy_turn.mode == "personal_rag"

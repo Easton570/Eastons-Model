@@ -153,7 +153,7 @@ test("writing tab renders compiled notes, opens the reader, and hands off discus
   assert.equal(document.get("send").disabled, false);
 });
 
-test("research tab renders accepted papers, opens the monograph reader, and hands off paper questions to Chat", async () => {
+test("research tab separates publications and ongoing working reports, toggles draft note, and hands off prompts to Chat", async () => {
   const document = new Element();
   document.getElementById = id => document.get(id);
   document.querySelectorAll = () => [];
@@ -166,6 +166,7 @@ test("research tab renders accepted papers, opens the monograph reader, and hand
   win.EASTON_RESEARCH = [
     {
       slug: "sacrifice-without-negotiation",
+      kind: "publication",
       title: "Sacrifice without Negotiation: Collective Behavior across Isolated AI Agents",
       authors: ["Senquan Gao", "Luo Wenyang", "Haicheng Wang", "Junbo Yan"],
       highlight_author: "Luo Wenyang",
@@ -175,11 +176,31 @@ test("research tab renders accepted papers, opens the monograph reader, and hand
       status: "Accepted (30.7% acceptance rate)",
       pdf_url: "",
       pdf_note: "Camera-ready PDF coming soon",
+      code_url: "",
       workshop_url: "https://trust4rsi-agent.github.io/AAAI2027/",
       tldr: "Isolated agents sacrifice score or spread shortcuts through one-way persistent files.",
       prompt: "In your AAAI 2027 Trust4RSI-Agent paper on Parabox, what collective behaviors emerged?",
       bibtex: "@inproceedings{gao2027sacrifice, title={Sacrifice without Negotiation}}",
       html: "<h3>Abstract</h3><p>Parabox benchmark</p>",
+    },
+    {
+      slug: "platos-blind-spot",
+      kind: "exploration",
+      title: "Static Similarity Is Circuit-Blind: Spatial-Depth Double Dissociation and Unembedding Decomposition of Cross-Model Latent Alignment",
+      authors: ["Easton"],
+      highlight_author: "Easton",
+      venue: "Interim Technical Report · Ongoing Research Exploration (Living Draft)",
+      venue_short: "Working Report · Representation Alignment",
+      date: "2026.12",
+      status: "Ongoing Exploration (Living Draft)",
+      pdf_url: "https://github.com/Easton570/platos-blind-spot/releases/latest/download/platos_blind_spot_report.pdf",
+      pdf_note: "",
+      code_url: "https://github.com/Easton570/platos-blind-spot",
+      workshop_url: "",
+      tldr: "Ongoing exploratory study comparing static geometric similarity against causal cross-model latent transfer.",
+      prompt: "Tell me about your ongoing platos-blind-spot exploration.",
+      bibtex: "@misc{easton2026circuitblind, title={Static Similarity Is Circuit-Blind}}",
+      html: "<h3>Working Abstract</h3><p>Ongoing exploration</p>",
     },
   ];
 
@@ -204,6 +225,9 @@ test("research tab renders accepted papers, opens the monograph reader, and hand
   await nextTurn();
 
   assert.equal(document.get("research-list").children.length, 1);
+  assert.equal(document.get("research-exploration-list").children.length, 1);
+  assert.equal(document.get("research-publications-section").hidden, false);
+  assert.equal(document.get("research-exploration-section").hidden, false);
 
   document.get("nav-research").dispatchEvent(new Event("click"));
   assert.equal(document.get("chat-view").hidden, true);
@@ -212,26 +236,26 @@ test("research tab renders accepted papers, opens the monograph reader, and hand
   assert.equal(win.location.hash, "#research");
   assert.equal(document.title, "Easton · Research");
 
-  const firstItem = document.get("research-list").children[0];
-  const titleBtn = firstItem.children[1];
-  titleBtn.dispatchEvent(new Event("click"));
+  const pubTitleBtn = document.get("research-list").children[0].children[1];
+  pubTitleBtn.dispatchEvent(new Event("click"));
   assert.equal(document.get("research-list-view").hidden, true);
   assert.equal(document.get("research-article-view").hidden, false);
-  assert.equal(
-    document.get("paper-title").textContent,
-    "Sacrifice without Negotiation: Collective Behavior across Isolated AI Agents",
-  );
+  assert.equal(document.get("paper-draft-note").hidden, true);
   assert.equal(win.location.hash, "#research/sacrifice-without-negotiation");
-  assert.equal(document.get("paper-tldr").hidden, false);
+
+  document.get("research-back").dispatchEvent(new Event("click"));
+  const expTitleBtn = document.get("research-exploration-list").children[0].children[1];
+  expTitleBtn.dispatchEvent(new Event("click"));
+  assert.equal(document.get("paper-draft-note").hidden, false);
+  assert.equal(win.location.hash, "#research/platos-blind-spot");
+  assert.equal(document.get("paper-discuss").textContent, "Ask Easton's model about this report →");
 
   document.get("paper-discuss").dispatchEvent(new Event("click"));
   assert.equal(document.get("chat-view").hidden, false);
   assert.equal(document.get("research-view").hidden, true);
-  assert.equal(
-    document.get("message").value,
-    "In your AAAI 2027 Trust4RSI-Agent paper on Parabox, what collective behaviors emerged?",
-  );
+  assert.equal(document.get("message").value, "Tell me about your ongoing platos-blind-spot exploration.");
   assert.equal(document.get("send").disabled, false);
 });
+
 
 
