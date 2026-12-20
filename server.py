@@ -15,6 +15,7 @@ from typing import Annotated, Callable
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
@@ -87,6 +88,19 @@ def create_app(runtime_loader: Callable | None = None, web_dir: str | Path | Non
         version="2.2.0",
         lifespan=lifespan,
     )
+    cors_origins = [
+        origin.strip()
+        for origin in os.environ.get("EASTON_CORS_ORIGINS", "").split(",")
+        if origin.strip()
+    ]
+    if cors_origins:
+        application.add_middleware(
+            CORSMiddleware,
+            allow_origins=cors_origins,
+            allow_credentials=False,
+            allow_methods=["GET", "POST", "OPTIONS"],
+            allow_headers=["Content-Type"],
+        )
     application.state.runtime = None
 
     @application.exception_handler(RequestValidationError)

@@ -40,14 +40,16 @@ python3 -m venv .venv-qwen
 
 Open `http://127.0.0.1:8000/` in your browser. To stop the background process and free unified memory, run `./stop-persona.command`.
 
-## Post-Training & Content Updates
+## Post-Training & Content Iteration
 
-- **Cloud SFT + DPO → Mac MLX Adapter**: Train on a Colab GPU using [`training/colab_train_easton_v2.ipynb`](training/colab_train_easton_v2.ipynb) (see [`docs/PERSONA_V2_TRAINING.md`](docs/PERSONA_V2_TRAINING.md)), unpack `easton-persona-v2-mlx.zip` into `adapters/`, and run `./start-persona.command`.
-- **Update Research or Writing**: Edit Markdown files in [`research/`](research/README.md) or [`writing/`](writing/README.md) and rebuild static bundles (with automatic `training.privacy_guard` verification):
+- **Live Website (Auto-Deployed)**: [`https://easton570.github.io/Eastons-Model/`](https://easton570.github.io/Eastons-Model/) — automatically rebuilt and published by [`.github/workflows/deploy-pages.yml`](.github/workflows/deploy-pages.yml) on every push to `main`.
+- **Update Research or Writing Anytime**: Edit or add Markdown files in [`research/`](research/README.md) or [`writing/`](writing/README.md) (or edit `web/index.html` for bio/copy), then run one command locally (with automatic `training.privacy_guard` verification) and push to `main`:
 
 ```zsh
-python3 scripts/build_research.py
-python3 scripts/build_writing.py
+python3 scripts/build_site.py --sync-web
 ```
 
-[Model Card](MODEL_CARD.md) · [Training Guide](docs/PERSONA_V2_TRAINING.md) · [Source License](LICENSE) · [Weight License](LICENSE-QWEN) · [Attribution](NOTICE.md)
+- **Connect a Live Cloud/Tunneled Model Later (Zero Code Edits)**: Set the GitHub Actions repository variable `EASTON_API_BASE` (Settings → Secrets and variables → Actions → Variables) to your API origin (e.g. `https://api.yourdomain.com`) and re-run the **Deploy Personal Site** workflow; on the backend server set `EASTON_CORS_ORIGINS=https://easton570.github.io`.
+- **Cloud SFT + DPO → Mac MLX Adapter**: Train on a Colab GPU using [`training/colab_train_easton_v2.ipynb`](training/colab_train_easton_v2.ipynb) (see [`docs/PERSONA_V2_TRAINING.md`](docs/PERSONA_V2_TRAINING.md)), unpack `easton-persona-v2-mlx.zip` into `adapters/`, and run `./start-persona.command`.
+
+[Live Site](https://easton570.github.io/Eastons-Model/) · [Model Card](MODEL_CARD.md) · [Training Guide](docs/PERSONA_V2_TRAINING.md) · [Source License](LICENSE) · [Weight License](LICENSE-QWEN) · [Attribution](NOTICE.md)

@@ -25,7 +25,8 @@ release-assets/
 !.env.example
 persona/.private*
 
-# Deterministically generated training sets & cloud outputs
+# Deterministically generated training sets, static site builds & cloud outputs
+dist/
 training/data/
 training/outputs/
 training/checkpoints/

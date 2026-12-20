@@ -257,5 +257,71 @@ test("research tab separates publications and ongoing working reports, toggles d
   assert.equal(document.get("send").disabled, false);
 });
 
+test("static public host shows calm on-device status without polling /api/health until EASTON_API_BASE is set", async () => {
+  const document = new Element();
+  document.getElementById = id => document.get(id);
+  document.querySelectorAll = () => [];
+  document.createElement = () => new Element();
+  document.get("message-template").content = { firstElementChild: new Element() };
+
+  const win = new Element();
+  win.location = { protocol: "https:", hostname: "easton570.github.io", hash: "" };
+  win.history = { pushState(_state, _title, hash) { win.location.hash = hash; } };
+  win.EASTON_API_BASE = "";
+
+  let healthCalls = 0;
+  const fetch = async () => {
+    healthCalls += 1;
+    throw new Error("should not call fetch on static host");
+  };
+
+  vm.runInNewContext(fs.readFileSync(require.resolve("../web/app.js"), "utf8"), {
+    document, window: win, fetch, setTimeout, clearTimeout, setInterval() {}, AbortController,
+  });
+  await nextTurn();
+
+  assert.equal(healthCalls, 0);
+  assert.equal(document.get("connection-label").textContent, "On-device · Local weights");
+  assert.equal(document.get("send").disabled, true);
+  assert.match(document.get("model-note").textContent, /local Apple Silicon weights/i);
+
+  document.get("message").value = "Hello";
+  document.get("chat-form").dispatchEvent(new Event("submit", { cancelable: true }));
+  await nextTurn();
+  assert.equal(healthCalls, 0);
+  assert.equal(document.get("error-notice").hidden, false);
+  assert.equal(document.get("retry").hidden, true);
+  assert.match(document.get("error-text").textContent, /local Apple Silicon/i);
+
+  // When EASTON_API_BASE is later configured on the same GitHub Pages host, live health checks activate automatically.
+  const docLive = new Element();
+  docLive.getElementById = id => docLive.get(id);
+  docLive.querySelectorAll = () => [];
+  docLive.createElement = () => new Element();
+  docLive.get("message-template").content = { firstElementChild: new Element() };
+
+  const winLive = new Element();
+  winLive.location = { protocol: "https:", hostname: "easton570.github.io", hash: "" };
+  winLive.EASTON_API_BASE = "https://api.example.com/";
+
+  const requestedUrls = [];
+  const fetchLive = async (url) => {
+    requestedUrls.push(url);
+    return {
+      ok: true,
+      json: async () => ({ model: "Easton", status: "ready", backend: "mlx", fact_mode: "persona_rag", adapter_active: true }),
+    };
+  };
+
+  vm.runInNewContext(fs.readFileSync(require.resolve("../web/app.js"), "utf8"), {
+    document: docLive, window: winLive, fetch: fetchLive, setTimeout, clearTimeout, setInterval() {}, AbortController,
+  });
+  await nextTurn();
+
+  assert.deepEqual(requestedUrls, ["https://api.example.com/api/health"]);
+  assert.equal(docLive.get("connection-label").textContent, "Model ready");
+});
+
+
 
 

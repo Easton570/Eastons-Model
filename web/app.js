@@ -61,9 +61,18 @@ if (typeof module !== "undefined" && module.exports) {
 
 if (typeof document !== "undefined") (() => {
   const apiBase = (typeof window !== "undefined" && typeof window.EASTON_API_BASE === "string")
-    ? window.EASTON_API_BASE.replace(/\/+$/, "")
+    ? window.EASTON_API_BASE.trim().replace(/\/+$/, "")
     : "";
   const apiUrl = (path) => `${apiBase}${path}`;
+  const isStaticHost = (() => {
+    if (apiBase) return false;
+    if (typeof window === "undefined" || !window.location) return false;
+    const protocol = typeof window.location.protocol === "string" ? window.location.protocol.toLowerCase() : "";
+    if (protocol === "file:") return true;
+    const host = typeof window.location.hostname === "string" ? window.location.hostname.toLowerCase() : "";
+    if (!host) return false;
+    return host !== "localhost" && host !== "127.0.0.1" && host !== "::1" && host !== "[::1]";
+  })();
 
   const form = document.getElementById("chat-form");
   const input = document.getElementById("message");
@@ -205,17 +214,55 @@ if (typeof document !== "undefined") (() => {
     input.style.height = `${Math.min(input.scrollHeight || 0, 180) || 26}px`;
   }
 
+  const STATIC_CHAT_HINT =
+    "Live chat runs on local Apple Silicon weights via Easton's Model (or any configured API endpoint). Research and Writing are live on this site.";
+
+  function showNotice(text, { info = false } = {}) {
+    errorText.textContent = text;
+    errorNotice.classList.toggle("is-info", info);
+    retryButton.hidden = info;
+    errorNotice.hidden = false;
+  }
+
+  function applyStaticModeCopy() {
+    form.classList.add("is-static");
+    input.placeholder = "Live chat runs locally via Easton's Model or a configured API endpoint…";
+    const modelNote = document.getElementById("model-note");
+    if (modelNote) modelNote.textContent = STATIC_CHAT_HINT;
+    const poweredBy = document.getElementById("powered-by");
+    if (poweredBy) poweredBy.textContent = "On-device weights";
+  }
+
   function setConnection(state) {
     serviceReady = state === "ready";
     connectionButton.classList.toggle("is-connecting", state === "connecting");
     connectionButton.classList.toggle("is-offline", state === "offline");
-    const label = { ready: "Model ready", connecting: "Connecting", offline: "Offline" }[state];
+    connectionButton.classList.toggle("is-static", state === "static");
+    const label = {
+      ready: "Model ready",
+      connecting: "Connecting",
+      offline: "Offline",
+      static: "On-device · Local weights",
+    }[state];
     connectionLabel.textContent = label;
-    connectionButton.setAttribute("aria-label", `${label}. Click to check the server again`);
+    connectionButton.setAttribute(
+      "aria-label",
+      state === "static"
+        ? "On-device mode. Live chat runs locally on Apple Silicon or via a configured API endpoint."
+        : `${label}. Click to check the server again`
+    );
+    if (state === "static") {
+      connectionButton.title = "Runs locally via Easton's Model or any configured API endpoint";
+    }
     updateSendButton();
   }
 
   function checkHealth(showConnecting = false) {
+    if (isStaticHost) {
+      applyStaticModeCopy();
+      setConnection("static");
+      return Promise.resolve(false);
+    }
     if (!healthRequest) healthRequest = fetchHealth(showConnecting).finally(() => { healthRequest = null; });
     return healthRequest;
   }
@@ -302,10 +349,13 @@ if (typeof document !== "undefined") (() => {
   async function submitMessage() {
     const message = input.value.trim();
     if (busy || !message) return;
+    if (isStaticHost) {
+      showNotice(STATIC_CHAT_HINT, { info: true });
+      return;
+    }
     setBusy(true);
     if (!await checkHealth(!serviceReady)) {
-      errorText.textContent = "Could not connect to the model server. Make sure it is running, then try again.";
-      errorNotice.hidden = false;
+      showNotice("Could not connect to the model server. Make sure it is running, then try again.");
       setBusy(false);
       return;
     }
@@ -372,10 +422,9 @@ if (typeof document !== "undefined") (() => {
       pendingNode.remove();
       failedTurn = { message, node: userNode };
       input.value = message;
-      errorText.textContent = error instanceof TypeError
+      showNotice(error instanceof TypeError
         ? "The connection was interrupted. Make sure the server is running, then try again."
-        : error.message;
-      errorNotice.hidden = false;
+        : error.message);
       void checkHealth();
     } finally {
       setBusy(false);
@@ -418,6 +467,9 @@ if (typeof document !== "undefined") (() => {
       input.value = prompt;
       resizeInput();
       updateSendButton();
+      if (isStaticHost) {
+        showNotice(STATIC_CHAT_HINT, { info: true });
+      }
       input.focus();
       if (typeof form.scrollIntoView === "function") {
         form.scrollIntoView({ behavior: "smooth", block: "center" });
@@ -907,16 +959,26 @@ if (typeof document !== "undefined") (() => {
     input.focus();
   });
   retryButton.addEventListener("click", () => { void submitMessage(); });
-  connectionButton.addEventListener("click", () => { void checkHealth(true); });
-  window.addEventListener("online", () => { void checkHealth(true); });
-  document.addEventListener("visibilitychange", () => {
-    if (!document.hidden) void checkHealth();
+  connectionButton.addEventListener("click", () => {
+    if (isStaticHost) {
+      showNotice(STATIC_CHAT_HINT, { info: true });
+      return;
+    }
+    void checkHealth(true);
   });
+  if (!isStaticHost) {
+    window.addEventListener("online", () => { void checkHealth(true); });
+    document.addEventListener("visibilitychange", () => {
+      if (!document.hidden) void checkHealth();
+    });
+  }
 
   renderResearchList();
   renderWritingList();
   applyHashRoute();
   resizeInput();
   void checkHealth(true);
-  setInterval(() => { if (!document.hidden) void checkHealth(); }, 15000);
+  if (!isStaticHost) {
+    setInterval(() => { if (!document.hidden) void checkHealth(); }, 15000);
+  }
 })();
