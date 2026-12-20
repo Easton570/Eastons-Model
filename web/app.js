@@ -88,7 +88,10 @@ if (typeof document !== "undefined") (() => {
 
   const researchView = document.getElementById("research-view");
   const researchListView = document.getElementById("research-list-view");
+  const researchPublicationsSection = document.getElementById("research-publications-section");
   const researchList = document.getElementById("research-list");
+  const researchExplorationSection = document.getElementById("research-exploration-section");
+  const researchExplorationList = document.getElementById("research-exploration-list");
   const researchArticleView = document.getElementById("research-article-view");
   const researchBack = document.getElementById("research-back");
   const paperMeta = document.getElementById("paper-meta");
@@ -99,6 +102,7 @@ if (typeof document !== "undefined") (() => {
   const paperBibtex = document.getElementById("paper-bibtex");
   const paperBibtexText = document.getElementById("paper-bibtex-text");
   const paperBibtexCopy = document.getElementById("paper-bibtex-copy");
+  const paperDraftNote = document.getElementById("paper-draft-note");
   const paperTldr = document.getElementById("paper-tldr");
   const paperTldrText = document.getElementById("paper-tldr-text");
   const paperBody = document.getElementById("paper-body");
@@ -169,7 +173,7 @@ if (typeof document !== "undefined") (() => {
     document.getElementById("brand-mark").textContent = modelName.charAt(0).toLowerCase();
     document.getElementById("welcome-title").textContent = isCounterpart ? "AI Counterpart" : `Chat with ${label}`;
     document.getElementById("welcome-description").textContent = isCounterpart
-      ? "Hi — I'm Easton's AI counterpart, grounded in curated personal memory and post-trained local weights. Replies are automated rather than live messages. Ask me about our AAAI 2027 Trust4RSI-Agent paper on Parabox, my transition into AI, or anything else on your mind."
+      ? "Hi — I'm Easton's AI counterpart, grounded in curated personal memory and post-trained local weights. Replies are automated rather than live messages. Ask me about our AAAI 2027 Trust4RSI-Agent paper on Parabox, my ongoing representation-alignment exploration, or anything else on your mind."
       : `Start a conversation with ${label}.`;
     document.getElementById("powered-by").textContent = isCounterpart ? "AI counterpart" : `Powered by ${label}`;
     document.getElementById("model-note").textContent = preview
@@ -499,6 +503,7 @@ if (typeof document !== "undefined") (() => {
       showResearchIndex(syncUrl);
       return;
     }
+    const isExploration = entry.kind === "exploration";
     activeView = "research";
     activePaper = entry;
     activeArticle = null;
@@ -533,6 +538,16 @@ if (typeof document !== "undefined") (() => {
       paperLinks.appendChild(pdfNote);
     }
 
+    if (entry.code_url) {
+      const codeLink = document.createElement("a");
+      codeLink.className = "research-action-link";
+      codeLink.href = entry.code_url;
+      codeLink.target = "_blank";
+      codeLink.rel = "noopener noreferrer";
+      codeLink.textContent = "GitHub ↗";
+      paperLinks.appendChild(codeLink);
+    }
+
     if (entry.workshop_url) {
       const wsLink = document.createElement("a");
       wsLink.className = "research-action-link";
@@ -554,6 +569,8 @@ if (typeof document !== "undefined") (() => {
       paperLinks.appendChild(bibBtn);
     }
 
+    paperDraftNote.hidden = !isExploration;
+
     if (entry.tldr) {
       paperTldr.hidden = false;
       paperTldrText.textContent = entry.tldr;
@@ -564,6 +581,9 @@ if (typeof document !== "undefined") (() => {
 
     paperBody.innerHTML = typeof entry.html === "string" ? entry.html : "";
     paperDiscuss.hidden = !entry.prompt;
+    paperDiscuss.textContent = isExploration
+      ? "Ask Easton's model about this report →"
+      : "Ask Easton's model about this paper →";
     syncDocumentTitle();
     if (syncUrl) updateHash(`#research/${encodeURIComponent(entry.slug)}`);
     if (typeof window !== "undefined" && typeof window.scrollTo === "function") {
@@ -571,136 +591,167 @@ if (typeof document !== "undefined") (() => {
     }
   }
 
+  function createResearchItem(entry) {
+    const isExploration = entry.kind === "exploration";
+    const item = document.createElement("div");
+    item.className = "research-item";
+    item.setAttribute("role", "listitem");
+
+    const kicker = document.createElement("div");
+    kicker.className = "research-kicker";
+    const badge = document.createElement("span");
+    badge.className = "research-venue-badge";
+    badge.textContent = entry.venue_short || entry.venue || "";
+    kicker.appendChild(badge);
+    if (entry.status) {
+      const statusSpan = document.createElement("span");
+      statusSpan.textContent = `· ${entry.status}`;
+      kicker.appendChild(statusSpan);
+    }
+    item.appendChild(kicker);
+
+    const titleBtn = document.createElement("button");
+    titleBtn.type = "button";
+    titleBtn.className = "research-title-button";
+    titleBtn.textContent = entry.title;
+    titleBtn.addEventListener("click", () => { openPaper(entry.slug, true); });
+    item.appendChild(titleBtn);
+
+    const authorsRow = document.createElement("p");
+    authorsRow.className = "research-authors";
+    renderAuthorNodes(authorsRow, entry.authors, entry.highlight_author);
+    item.appendChild(authorsRow);
+
+    if (entry.venue) {
+      const venueRow = document.createElement("p");
+      venueRow.className = "research-venue";
+      venueRow.textContent = entry.venue;
+      item.appendChild(venueRow);
+    }
+
+    if (entry.tldr) {
+      const tldrRow = document.createElement("p");
+      tldrRow.className = "research-tldr";
+      tldrRow.textContent = entry.tldr;
+      item.appendChild(tldrRow);
+    }
+
+    const linksRow = document.createElement("div");
+    linksRow.className = "research-links";
+
+    const overviewBtn = document.createElement("button");
+    overviewBtn.type = "button";
+    overviewBtn.className = "research-action-link";
+    overviewBtn.textContent = isExploration ? "Working report →" : "Paper overview →";
+    overviewBtn.addEventListener("click", () => { openPaper(entry.slug, true); });
+    linksRow.appendChild(overviewBtn);
+
+    if (entry.pdf_url) {
+      const pdfLink = document.createElement("a");
+      pdfLink.className = "research-action-link";
+      pdfLink.href = entry.pdf_url;
+      pdfLink.target = "_blank";
+      pdfLink.rel = "noopener noreferrer";
+      pdfLink.textContent = "PDF ↗";
+      linksRow.appendChild(pdfLink);
+    }
+
+    if (entry.code_url) {
+      const codeLink = document.createElement("a");
+      codeLink.className = "research-action-link";
+      codeLink.href = entry.code_url;
+      codeLink.target = "_blank";
+      codeLink.rel = "noopener noreferrer";
+      codeLink.textContent = "GitHub ↗";
+      linksRow.appendChild(codeLink);
+    }
+
+    if (entry.workshop_url) {
+      const wsLink = document.createElement("a");
+      wsLink.className = "research-action-link";
+      wsLink.href = entry.workshop_url;
+      wsLink.target = "_blank";
+      wsLink.rel = "noopener noreferrer";
+      wsLink.textContent = "Workshop ↗";
+      linksRow.appendChild(wsLink);
+    }
+
+    let inlineBibPanel = null;
+    if (entry.bibtex) {
+      inlineBibPanel = document.createElement("div");
+      inlineBibPanel.className = "bibtex-panel";
+      inlineBibPanel.hidden = true;
+
+      const bibHeader = document.createElement("div");
+      bibHeader.className = "bibtex-header";
+      const bibLabel = document.createElement("span");
+      bibLabel.textContent = "BibTeX Citation";
+      const bibCopy = document.createElement("button");
+      bibCopy.type = "button";
+      bibCopy.className = "bibtex-copy";
+      bibCopy.textContent = "Copy";
+      bibCopy.addEventListener("click", () => { copyTextToClipboard(entry.bibtex, bibCopy); });
+      bibHeader.appendChild(bibLabel);
+      bibHeader.appendChild(bibCopy);
+
+      const bibPre = document.createElement("pre");
+      bibPre.className = "bibtex-pre";
+      bibPre.textContent = entry.bibtex;
+
+      inlineBibPanel.appendChild(bibHeader);
+      inlineBibPanel.appendChild(bibPre);
+
+      const bibBtn = document.createElement("button");
+      bibBtn.type = "button";
+      bibBtn.className = "research-action-link";
+      bibBtn.textContent = "BibTeX";
+      bibBtn.addEventListener("click", () => {
+        inlineBibPanel.hidden = !inlineBibPanel.hidden;
+      });
+      linksRow.appendChild(bibBtn);
+    }
+
+    if (entry.prompt) {
+      const askBtn = document.createElement("button");
+      askBtn.type = "button";
+      askBtn.className = "research-action-link";
+      askBtn.textContent = "Ask Easton's model →";
+      askBtn.addEventListener("click", () => { handoffPromptToChat(entry.prompt); });
+      linksRow.appendChild(askBtn);
+    }
+
+    if (!entry.pdf_url && entry.pdf_note) {
+      const pdfNote = document.createElement("span");
+      pdfNote.className = "research-pdf-note";
+      pdfNote.textContent = entry.pdf_note;
+      linksRow.appendChild(pdfNote);
+    }
+
+    item.appendChild(linksRow);
+    if (inlineBibPanel) item.appendChild(inlineBibPanel);
+    return item;
+  }
+
   function renderResearchList() {
     researchList.replaceChildren();
+    researchExplorationList.replaceChildren();
+    let pubCount = 0;
+    let expCount = 0;
+
     researchEntries.forEach((entry) => {
       if (!entry || typeof entry.title !== "string") return;
-      const item = document.createElement("div");
-      item.className = "research-item";
-      item.setAttribute("role", "listitem");
-
-      const kicker = document.createElement("div");
-      kicker.className = "research-kicker";
-      const badge = document.createElement("span");
-      badge.className = "research-venue-badge";
-      badge.textContent = entry.venue_short || entry.venue || "";
-      kicker.appendChild(badge);
-      if (entry.status) {
-        const statusSpan = document.createElement("span");
-        statusSpan.textContent = `· ${entry.status}`;
-        kicker.appendChild(statusSpan);
+      const item = createResearchItem(entry);
+      if (entry.kind === "exploration") {
+        researchExplorationList.appendChild(item);
+        expCount += 1;
+      } else {
+        researchList.appendChild(item);
+        pubCount += 1;
       }
-      item.appendChild(kicker);
-
-      const titleBtn = document.createElement("button");
-      titleBtn.type = "button";
-      titleBtn.className = "research-title-button";
-      titleBtn.textContent = entry.title;
-      titleBtn.addEventListener("click", () => { openPaper(entry.slug, true); });
-      item.appendChild(titleBtn);
-
-      const authorsRow = document.createElement("p");
-      authorsRow.className = "research-authors";
-      renderAuthorNodes(authorsRow, entry.authors, entry.highlight_author);
-      item.appendChild(authorsRow);
-
-      if (entry.venue) {
-        const venueRow = document.createElement("p");
-        venueRow.className = "research-venue";
-        venueRow.textContent = entry.venue;
-        item.appendChild(venueRow);
-      }
-
-      if (entry.tldr) {
-        const tldrRow = document.createElement("p");
-        tldrRow.className = "research-tldr";
-        tldrRow.textContent = entry.tldr;
-        item.appendChild(tldrRow);
-      }
-
-      const linksRow = document.createElement("div");
-      linksRow.className = "research-links";
-
-      const overviewBtn = document.createElement("button");
-      overviewBtn.type = "button";
-      overviewBtn.className = "research-action-link";
-      overviewBtn.textContent = "Paper overview →";
-      overviewBtn.addEventListener("click", () => { openPaper(entry.slug, true); });
-      linksRow.appendChild(overviewBtn);
-
-      if (entry.workshop_url) {
-        const wsLink = document.createElement("a");
-        wsLink.className = "research-action-link";
-        wsLink.href = entry.workshop_url;
-        wsLink.target = "_blank";
-        wsLink.rel = "noopener noreferrer";
-        wsLink.textContent = "Workshop ↗";
-        linksRow.appendChild(wsLink);
-      }
-
-      let inlineBibPanel = null;
-      if (entry.bibtex) {
-        inlineBibPanel = document.createElement("div");
-        inlineBibPanel.className = "bibtex-panel";
-        inlineBibPanel.hidden = true;
-
-        const bibHeader = document.createElement("div");
-        bibHeader.className = "bibtex-header";
-        const bibLabel = document.createElement("span");
-        bibLabel.textContent = "BibTeX Citation";
-        const bibCopy = document.createElement("button");
-        bibCopy.type = "button";
-        bibCopy.className = "bibtex-copy";
-        bibCopy.textContent = "Copy";
-        bibCopy.addEventListener("click", () => { copyTextToClipboard(entry.bibtex, bibCopy); });
-        bibHeader.appendChild(bibLabel);
-        bibHeader.appendChild(bibCopy);
-
-        const bibPre = document.createElement("pre");
-        bibPre.className = "bibtex-pre";
-        bibPre.textContent = entry.bibtex;
-
-        inlineBibPanel.appendChild(bibHeader);
-        inlineBibPanel.appendChild(bibPre);
-
-        const bibBtn = document.createElement("button");
-        bibBtn.type = "button";
-        bibBtn.className = "research-action-link";
-        bibBtn.textContent = "BibTeX";
-        bibBtn.addEventListener("click", () => {
-          inlineBibPanel.hidden = !inlineBibPanel.hidden;
-        });
-        linksRow.appendChild(bibBtn);
-      }
-
-      if (entry.prompt) {
-        const askBtn = document.createElement("button");
-        askBtn.type = "button";
-        askBtn.className = "research-action-link";
-        askBtn.textContent = "Ask Easton's model →";
-        askBtn.addEventListener("click", () => { handoffPromptToChat(entry.prompt); });
-        linksRow.appendChild(askBtn);
-      }
-
-      if (entry.pdf_url) {
-        const pdfLink = document.createElement("a");
-        pdfLink.className = "research-action-link";
-        pdfLink.href = entry.pdf_url;
-        pdfLink.target = "_blank";
-        pdfLink.rel = "noopener noreferrer";
-        pdfLink.textContent = "PDF ↗";
-        linksRow.appendChild(pdfLink);
-      } else if (entry.pdf_note) {
-        const pdfNote = document.createElement("span");
-        pdfNote.className = "research-pdf-note";
-        pdfNote.textContent = entry.pdf_note;
-        linksRow.appendChild(pdfNote);
-      }
-
-      item.appendChild(linksRow);
-      if (inlineBibPanel) item.appendChild(inlineBibPanel);
-      researchList.appendChild(item);
     });
+
+    researchPublicationsSection.hidden = pubCount === 0;
+    researchExplorationSection.hidden = expCount === 0;
   }
 
   function openArticle(slug, syncUrl = true) {

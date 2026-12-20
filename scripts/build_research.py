@@ -1,4 +1,4 @@
-"""Compile Markdown paper entries in research/ into web/research-data.js with privacy checks."""
+"""Compile Markdown research entries in research/ into web/research-data.js with privacy checks."""
 
 from __future__ import annotations
 
@@ -18,6 +18,8 @@ from training.privacy_guard import assert_clean_text, load_local_denylist
 
 DEFAULT_RESEARCH_DIR = ROOT / "research"
 DEFAULT_OUTPUT_FILE = ROOT / "web" / "research-data.js"
+VALID_KINDS = {"publication", "exploration"}
+VALID_BIBTEX_TYPES = {"inproceedings", "misc"}
 
 
 def _format_bibtex_author(full_name: str) -> str:
@@ -32,11 +34,30 @@ def _format_bibtex_author(full_name: str) -> str:
 
 def build_bibtex(meta: dict[str, str], authors_list: list[str]) -> str:
     key = meta.get("bibtex_key", "").strip() or "luo2027paper"
+    bib_type = meta.get("bibtex_type", "inproceedings").strip().lower() or "inproceedings"
+    if bib_type not in VALID_BIBTEX_TYPES:
+        raise ValueError(f"Unsupported bibtex_type {bib_type!r}; expected one of {sorted(VALID_BIBTEX_TYPES)}.")
     year_match = re.search(r"\b(20\d{2})\b", meta.get("date", "") + " " + meta.get("venue", ""))
     year = year_match.group(1) if year_match else "2027"
     bib_authors = " and ".join(_format_bibtex_author(a) for a in authors_list)
     title = meta.get("title", "").strip()
     venue = meta.get("venue", "").strip()
+
+    if bib_type == "misc":
+        howpublished = meta.get("bibtex_howpublished", "").strip() or venue
+        code_url = meta.get("code_url", "").strip()
+        lines = [
+            f"@misc{{{key},",
+            f"  title = {{{title}}},",
+            f"  author = {{{bib_authors}}},",
+            f"  year = {{{year}}},",
+            f"  howpublished = {{{howpublished}}}" + ("," if code_url else ""),
+        ]
+        if code_url:
+            lines.append(f"  url = {{{code_url}}}")
+        lines.append("}")
+        return "\n".join(lines)
+
     return (
         f"@inproceedings{{{key},\n"
         f"  title = {{{title}}},\n"
@@ -75,6 +96,10 @@ def build_research_entries(
             raise ValueError(
                 f"{md_path.name} must define non-empty 'title', 'date', 'authors', and 'venue' frontmatter."
             )
+        kind = meta.get("kind", "publication").strip().lower() or "publication"
+        if kind not in VALID_KINDS:
+            raise ValueError(f"Unsupported research kind {kind!r} in {md_path.name}; use 'publication' or 'exploration'.")
+
         slug = meta.get("slug", "").strip() or re.sub(r"[^a-z0-9]+", "-", md_path.stem.lower()).strip("-")
         if slug in seen_slugs:
             raise ValueError(f"Duplicate research slug {slug!r} in {md_path.name}.")
@@ -84,6 +109,9 @@ def build_research_entries(
         pdf_url = meta.get("pdf_url", "").strip()
         if pdf_url and not pdf_url.startswith(("https://", "http://", "/")):
             raise ValueError(f"Unsafe pdf_url in {md_path.name}: {pdf_url!r}")
+        code_url = meta.get("code_url", "").strip()
+        if code_url and not code_url.startswith(("https://", "http://")):
+            raise ValueError(f"Unsafe code_url in {md_path.name}: {code_url!r}")
         workshop_url = meta.get("workshop_url", "").strip()
         if workshop_url and not workshop_url.startswith(("https://", "http://")):
             raise ValueError(f"Unsafe workshop_url in {md_path.name}: {workshop_url!r}")
@@ -94,6 +122,7 @@ def build_research_entries(
         entries.append(
             {
                 "slug": slug,
+                "kind": kind,
                 "title": title,
                 "authors": authors_list,
                 "highlight_author": meta.get("highlight_author", "Luo Wenyang").strip(),
@@ -103,6 +132,7 @@ def build_research_entries(
                 "status": meta.get("status", "").strip(),
                 "pdf_url": pdf_url,
                 "pdf_note": meta.get("pdf_note", "").strip(),
+                "code_url": code_url,
                 "workshop_url": workshop_url,
                 "tldr": meta.get("tldr", "").strip(),
                 "prompt": meta.get("prompt", "").strip(),
