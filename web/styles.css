@@ -293,6 +293,19 @@ a:focus:not(:focus-visible) {
   background: var(--error);
 }
 
+.connection.is-static {
+  color: var(--muted);
+  cursor: default;
+}
+
+.connection.is-static:hover {
+  color: var(--muted);
+}
+
+.connection.is-static .connection-dot {
+  background: var(--faint);
+}
+
 .reset-button {
   padding: 3px 0;
   border: 0;
@@ -507,6 +520,12 @@ a:focus:not(:focus-visible) {
   line-height: 1.55;
 }
 
+.error-notice.is-info {
+  border-color: var(--rule);
+  background: var(--surface-soft);
+  color: var(--muted);
+}
+
 .retry-button {
   flex: 0 0 auto;
   padding: 2px 4px;
@@ -532,6 +551,11 @@ a:focus:not(:focus-visible) {
   border-radius: 10px;
   box-shadow: 0 1px 2px rgba(20, 20, 19, 0.02);
   transition: border-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.composer.is-static {
+  background: var(--surface-soft);
+  border-color: var(--rule);
 }
 
 .composer:focus-within {

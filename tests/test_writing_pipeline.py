@@ -238,3 +238,40 @@ def test_homepage_starter_buttons_route_to_intro_and_general():
     assert "identity_core" in intro_turn.memory_ids
     assert story_turn.mode == "general"
 
+
+def test_static_site_builder_rewrites_assets_and_validates_api_base(tmp_path):
+    from scripts.build_site import build_static_site
+
+    out_dir = tmp_path / "dist_site"
+    summary = build_static_site(output_dir=out_dir, api_base="", denylist_terms=())
+    assert summary["research_count"] == 2
+    assert summary["writing_count"] == 2
+    assert summary["api_base_configured"] is False
+    assert (out_dir / ".nojekyll").is_file()
+    assert (out_dir / "avatar.jpg").is_file()
+    assert (out_dir / "styles.css").is_file()
+    assert (out_dir / "app.js").is_file()
+    assert (out_dir / "research-data.js").is_file()
+    assert (out_dir / "writing-data.js").is_file()
+
+    built_html = (out_dir / "index.html").read_text(encoding="utf-8")
+    assert "/static/" not in built_html
+    assert 'href="./styles.css"' in built_html
+    assert 'src="./research-data.js"' in built_html
+    assert 'src="./site-config.js"' in built_html
+    assert 'src="./avatar.jpg"' in built_html
+    assert 'window.EASTON_API_BASE || ""' in (out_dir / "site-config.js").read_text(encoding="utf-8")
+
+    out_with_api = tmp_path / "dist_api"
+    api_summary = build_static_site(
+        output_dir=out_with_api,
+        api_base="https://api.example.com/",
+        denylist_terms=(),
+    )
+    assert api_summary["api_base_configured"] is True
+    assert 'window.EASTON_API_BASE || "https://api.example.com"' in (out_with_api / "site-config.js").read_text(encoding="utf-8")
+
+    with pytest.raises(ValueError, match="Unsafe EASTON_API_BASE"):
+        build_static_site(output_dir=tmp_path / "dist_bad", api_base="javascript:alert(1)", denylist_terms=())
+
+
