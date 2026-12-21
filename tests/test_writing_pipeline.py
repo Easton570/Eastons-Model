@@ -129,10 +129,18 @@ def test_research_bundle_is_english_privacy_clean_and_in_sync(tmp_path):
     assert report["kind"] == "exploration"
     assert report["authors"] == ["Easton"]
     assert report["highlight_author"] == "Easton"
-    assert str(report["pdf_url"]).endswith("/platos_blind_spot_report.pdf")
+    assert report["title"] == "Plato's Blind Spot: Why Static Representation Similarity Fails Across Autoregressive Circuits"
+    assert report["pdf_url"] == ""
+    assert report["pdf_note"] == ""
     assert report["code_url"] == "https://github.com/Easton570/platos-blind-spot"
-    assert str(report["bibtex"]).startswith("@misc{easton2026circuitblind,")
+    assert str(report["bibtex"]).startswith("@misc{easton2026platosblindspot,")
     assert "Ongoing Exploration" in str(report["status"])
+    report_html = str(report["html"])
+    assert "platos_blind_spot_report.pdf" not in report_html
+    assert report_html.count('<figure class="prose-figure">') == 4
+    assert report_html.count('<div class="table-wrap">') == 3
+    assert '<div class="math-block"' in report_html
+    assert '<span class="math-inline"' in report_html
 
     tracked_content = DEFAULT_RESEARCH_OUTPUT.read_text(encoding="utf-8")
     assert generated_file.read_text(encoding="utf-8") == tracked_content, (
@@ -253,6 +261,16 @@ def test_static_site_builder_rewrites_assets_and_validates_api_base(tmp_path):
     assert (out_dir / "app.js").is_file()
     assert (out_dir / "research-data.js").is_file()
     assert (out_dir / "writing-data.js").is_file()
+    for fig in (
+        "fig1_4pair_x_curves.png",
+        "fig2_all_static_metrics_failure.png",
+        "fig3_unembedding_decomposition.png",
+        "fig4_correlation_summary.png",
+    ):
+        assert (out_dir / "images" / "platos-blind-spot" / fig).is_file()
+    built_research_js = (out_dir / "research-data.js").read_text(encoding="utf-8")
+    assert "./images/platos-blind-spot/fig1_4pair_x_curves.png" in built_research_js
+    assert "/static/" not in built_research_js
 
     built_html = (out_dir / "index.html").read_text(encoding="utf-8")
     assert "/static/" not in built_html

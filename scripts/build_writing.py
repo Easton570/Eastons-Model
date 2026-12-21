@@ -22,10 +22,61 @@ DEFAULT_OUTPUT_FILE = ROOT / "web" / "writing-data.js"
 
 INLINE_TOKEN_RE = re.compile(
     r"(`[^`\n]+`)"
+    r"|((?<!\\)\$(?!\$)(?!\s)[^$\n]+?(?<!\s)\$(?!\$))"
     r"|(\[[^\]\n]+\]\([^\)\s]+\))"
     r"|(\*\*[^*\n]+\*\*)"
     r"|(\*[^*\n]+\*)"
 )
+IMAGE_LINE_RE = re.compile(r"^!\[([^\]]*)\]\(([^)\s]+)\)$")
+TABLE_SEP_RE = re.compile(r"^\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)+\|?$")
+
+
+def _split_table_row(line: str) -> list[str]:
+    stripped = line.strip()
+    if stripped.startswith("|"):
+        stripped = stripped[1:]
+    if stripped.endswith("|") and not stripped.endswith(r"\|"):
+        stripped = stripped[:-1]
+    cells: list[str] = []
+    buf: list[str] = []
+    in_code = False
+    in_math = False
+    idx = 0
+    while idx < len(stripped):
+        ch = stripped[idx]
+        if ch == "\\" and idx + 1 < len(stripped) and stripped[idx + 1] == "|":
+            buf.append("|")
+            idx += 2
+            continue
+        if ch == "`" and not in_math:
+            in_code = not in_code
+            buf.append(ch)
+        elif ch == "$" and not in_code:
+            in_math = not in_math
+            buf.append(ch)
+        elif ch == "|" and not in_code and not in_math:
+            cells.append("".join(buf).strip())
+            buf = []
+        else:
+            buf.append(ch)
+        idx += 1
+    cells.append("".join(buf).strip())
+    return cells
+
+
+def _parse_table_alignments(sep_line: str) -> list[str]:
+    aligns: list[str] = []
+    for cell in _split_table_row(sep_line):
+        token = cell.strip()
+        left = token.startswith(":")
+        right = token.endswith(":")
+        if left and right:
+            aligns.append("center")
+        elif right:
+            aligns.append("right")
+        else:
+            aligns.append("left")
+    return aligns
 
 
 def parse_frontmatter(raw: str, *, source: str = "<markdown>") -> tuple[dict[str, str], str]:
@@ -67,6 +118,9 @@ def _render_inline(text: str) -> str:
         token = match.group(0)
         if token.startswith("`") and token.endswith("`"):
             parts.append(f"<code>{html.escape(token[1:-1])}</code>")
+        elif token.startswith("$") and token.endswith("$"):
+            latex = html.escape(token[1:-1], quote=True)
+            parts.append(f'<span class="math-inline" data-latex="{latex}">{latex}</span>')
         elif token.startswith("["):
             bracket_end = token.index("](")
             label = token[1:bracket_end]
@@ -112,6 +166,76 @@ def render_markdown_to_html(markdown_text: str) -> str:
                 idx += 1
             class_attr = f' class="language-{html.escape(lang, quote=True)}"' if lang else ""
             blocks.append(f"<pre><code{class_attr}>{html.escape(chr(10).join(code_lines))}</code></pre>")
+            continue
+
+        if stripped.startswith("$$"):
+            if len(stripped) > 4 and stripped.endswith("$$"):
+                latex_body = stripped[2:-2].strip()
+                idx += 1
+            else:
+                math_lines: list[str] = []
+                first_rest = stripped[2:].strip()
+                if first_rest:
+                    math_lines.append(first_rest)
+                idx += 1
+                while idx < total:
+                    cur = lines[idx].strip()
+                    if cur.endswith("$$"):
+                        tail = cur[:-2].strip()
+                        if tail:
+                            math_lines.append(tail)
+                        idx += 1
+                        break
+                    math_lines.append(lines[idx])
+                    idx += 1
+                latex_body = "\n".join(math_lines).strip()
+            escaped_math = html.escape(latex_body, quote=True)
+            blocks.append(f'<div class="math-block" data-latex="{escaped_math}">{escaped_math}</div>')
+            continue
+
+        img_match = IMAGE_LINE_RE.match(stripped)
+        if img_match:
+            alt_text = img_match.group(1).strip()
+            img_src = img_match.group(2).strip()
+            if img_src.startswith(("https://", "http://", "/", "./")):
+                safe_src = html.escape(img_src, quote=True)
+                safe_alt = html.escape(alt_text, quote=True)
+                caption = f"<figcaption>{safe_alt}</figcaption>" if alt_text else ""
+                blocks.append(
+                    f'<figure class="prose-figure"><img src="{safe_src}" alt="{safe_alt}">{caption}</figure>'
+                )
+            else:
+                blocks.append(f"<p>{html.escape(stripped)}</p>")
+            idx += 1
+            continue
+
+        if "|" in stripped and idx + 1 < total and TABLE_SEP_RE.match(lines[idx + 1].strip()):
+            headers = _split_table_row(stripped)
+            aligns = _parse_table_alignments(lines[idx + 1])
+            idx += 2
+            body_rows: list[list[str]] = []
+            while idx < total:
+                row_line = lines[idx].strip()
+                if not row_line or "|" not in row_line:
+                    break
+                body_rows.append(_split_table_row(row_line))
+                idx += 1
+            head_cells = []
+            for col_i, cell in enumerate(headers):
+                align = aligns[col_i] if col_i < len(aligns) else "left"
+                head_cells.append(f'<th class="align-{align}">{_render_inline(cell)}</th>')
+            rendered_rows = []
+            for row in body_rows:
+                td_cells = []
+                for col_i in range(len(headers)):
+                    cell = row[col_i] if col_i < len(row) else ""
+                    align = aligns[col_i] if col_i < len(aligns) else "left"
+                    td_cells.append(f'<td class="align-{align}">{_render_inline(cell)}</td>')
+                rendered_rows.append(f"<tr>{''.join(td_cells)}</tr>")
+            blocks.append(
+                f'<div class="table-wrap"><table><thead><tr>{"".join(head_cells)}</tr></thead>'
+                f'<tbody>{"".join(rendered_rows)}</tbody></table></div>'
+            )
             continue
 
         if stripped.startswith("### "):
@@ -161,7 +285,9 @@ def render_markdown_to_html(markdown_text: str) -> str:
             candidate = lines[idx].strip()
             if (
                 not candidate
-                or candidate.startswith(("```", "#", ">"))
+                or candidate.startswith(("```", "$$", "#", ">"))
+                or IMAGE_LINE_RE.match(candidate)
+                or ("|" in candidate and idx + 1 < total and TABLE_SEP_RE.match(lines[idx + 1].strip()))
                 or re.match(r"^[-*]\s+", candidate)
                 or re.match(r"^\d+\.\s+", candidate)
             ):

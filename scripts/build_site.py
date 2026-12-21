@@ -51,11 +51,19 @@ def render_site_config(api_base: str) -> str:
     )
 
 
+JSON_STATIC_ATTR_RE = re.compile(r'((?:href|src)=\\")/static/([^"\\]+\\")')
+JSON_REL_ASSET_RE = re.compile(r'(?:href|src)=\\"\./([^"\\]+)\\"')
+
+
 def rewrite_html_for_static_hosting(html_text: str) -> str:
     rewritten = STATIC_ATTR_RE.sub(r"\1./\2", html_text)
     if "/static/" in rewritten:
         raise ValueError("Static site index.html still contains unresolved '/static/' paths.")
     return rewritten
+
+
+def rewrite_data_bundle_for_static_hosting(bundle_text: str) -> str:
+    return JSON_STATIC_ATTR_RE.sub(r"\1./\2", bundle_text)
 
 
 def verify_static_bundle(output_dir: Path, *, extra_terms: tuple[str, ...]) -> None:
@@ -70,6 +78,16 @@ def verify_static_bundle(output_dir: Path, *, extra_terms: tuple[str, ...]) -> N
         asset_path = output_dir / rel_asset
         if not asset_path.is_file():
             raise FileNotFoundError(f"Referenced static asset missing from bundle: {rel_asset}")
+
+    for bundle_name in ("research-data.js", "writing-data.js"):
+        bundle_path = output_dir / bundle_name
+        bundle_text = bundle_path.read_text(encoding="utf-8")
+        if '="/static/' in bundle_text or '=\\"/static/' in bundle_text:
+            raise ValueError(f"{bundle_path} still contains unresolved '/static/' asset URLs.")
+        for rel_asset in sorted(set(JSON_REL_ASSET_RE.findall(bundle_text))):
+            asset_path = output_dir / rel_asset
+            if not asset_path.is_file():
+                raise FileNotFoundError(f"Referenced media asset missing from bundle ({bundle_name}): {rel_asset}")
 
     app_js = (output_dir / "app.js").read_text(encoding="utf-8")
     app_js_no_comments = re.sub(r"/\*.*?\*/|//[^\n]*", "", app_js, flags=re.DOTALL)
@@ -119,8 +137,20 @@ def build_static_site(
         shutil.copy2(output_dir / "research-data.js", web_dir / "research-data.js")
         shutil.copy2(output_dir / "writing-data.js", web_dir / "writing-data.js")
 
+    for bundle_name in ("research-data.js", "writing-data.js"):
+        bundle_path = output_dir / bundle_name
+        bundle_path.write_text(
+            rewrite_data_bundle_for_static_hosting(bundle_path.read_text(encoding="utf-8")),
+            encoding="utf-8",
+        )
+
     for src in sorted(web_dir.iterdir()):
-        if not src.is_file() or src.name in GENERATED_FILES or src.name.startswith("."):
+        if src.name.startswith("."):
+            continue
+        if src.is_dir():
+            shutil.copytree(src, output_dir / src.name)
+            continue
+        if not src.is_file() or src.name in GENERATED_FILES:
             continue
         shutil.copy2(src, output_dir / src.name)
 

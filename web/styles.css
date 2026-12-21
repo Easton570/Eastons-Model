@@ -853,6 +853,101 @@ a:focus:not(:focus-visible) {
   line-height: 1.6;
 }
 
+.prose-figure {
+  margin: 26px 0;
+  padding: 12px 12px 14px;
+  border: 1px solid var(--rule);
+  border-radius: 10px;
+  background: var(--bg);
+}
+
+.prose-figure img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 4px;
+}
+
+.prose-figure figcaption {
+  margin-top: 10px;
+  padding: 0 4px;
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--muted);
+  text-align: center;
+}
+
+.table-wrap {
+  margin: 24px 0;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  background: var(--bg);
+}
+
+.prose table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12.5px;
+  line-height: 1.45;
+  font-variant-numeric: tabular-nums;
+}
+
+.prose thead th {
+  padding: 8px 8px;
+  background: var(--surface-soft);
+  border-bottom: 1px solid var(--rule-strong);
+  font-weight: 600;
+  color: var(--ink);
+  vertical-align: bottom;
+}
+
+.prose tbody td {
+  padding: 7px 8px;
+  border-bottom: 1px solid var(--rule);
+  color: var(--ink-body);
+  vertical-align: top;
+}
+
+.prose tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.prose table code {
+  font-size: 0.88em;
+  padding: 1px 4px;
+}
+
+.prose .align-left {
+  text-align: left;
+}
+
+.prose .align-center {
+  text-align: center;
+}
+
+.prose .align-right {
+  text-align: right;
+}
+
+.math-block {
+  margin: 22px 0;
+  padding: 8px 4px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  text-align: center;
+  color: var(--ink);
+}
+
+.math-block .katex-display {
+  margin: 0;
+}
+
+.math-inline .katex {
+  font-size: 1.02em;
+}
+
 .article-footer {
   margin-top: 36px;
   padding-top: 20px;
