@@ -549,6 +549,22 @@ if (typeof document !== "undefined") (() => {
     }
   }
 
+  function renderMathNodes(container) {
+    if (!container || typeof container.querySelectorAll !== "function") return;
+    if (typeof window === "undefined" || !window.katex || typeof window.katex.render !== "function") return;
+    container.querySelectorAll(".math-block[data-latex], .math-inline[data-latex]").forEach((node) => {
+      if (node.dataset && node.dataset.rendered === "true") return;
+      const latex = (node.dataset && node.dataset.latex) || node.getAttribute("data-latex") || "";
+      const displayMode = node.classList.contains("math-block");
+      try {
+        window.katex.render(latex, node, { displayMode, throwOnError: false });
+        if (node.dataset) node.dataset.rendered = "true";
+      } catch {
+        /* Keep readable LaTeX fallback text if KaTeX fails. */
+      }
+    });
+  }
+
   function openPaper(slug, syncUrl = true) {
     const entry = researchEntries.find((item) => item && item.slug === slug);
     if (!entry) {
@@ -632,6 +648,7 @@ if (typeof document !== "undefined") (() => {
     }
 
     paperBody.innerHTML = typeof entry.html === "string" ? entry.html : "";
+    renderMathNodes(paperBody);
     paperDiscuss.hidden = !entry.prompt;
     paperDiscuss.textContent = isExploration
       ? "Ask Easton's model about this report →"
@@ -826,6 +843,7 @@ if (typeof document !== "undefined") (() => {
     articleMeta.textContent = [entry.date, entry.category, minutes].filter(Boolean).join(" · ");
     articleTitle.textContent = entry.title;
     articleBody.innerHTML = typeof entry.html === "string" ? entry.html : "";
+    renderMathNodes(articleBody);
     articleDiscuss.hidden = !entry.prompt;
     syncDocumentTitle();
     if (syncUrl) updateHash(`#writing/${encodeURIComponent(entry.slug)}`);
@@ -972,6 +990,11 @@ if (typeof document !== "undefined") (() => {
       if (!document.hidden) void checkHealth();
     });
   }
+
+  window.addEventListener("load", () => {
+    renderMathNodes(paperBody);
+    renderMathNodes(articleBody);
+  });
 
   renderResearchList();
   renderWritingList();

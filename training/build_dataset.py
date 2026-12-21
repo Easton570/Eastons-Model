@@ -390,7 +390,7 @@ def _qa_blueprints() -> list[dict]:
             ],
             "zh_answer": (
                 "这两件事需要把“持续迭代的探索过程”和“未记录的指标”严格区分开：\n\n"
-                "1. **表征收敛与跨模型对齐**：这是我持续探索的核心兴趣方向之一。我近期开源了阶段性探索笔记和代码库 `platos-blind-spot`（《Static Similarity Is Circuit-Blind》Working Draft），在 Qwen2.5 与 SmolLM2（360M–3B）上探索 mKNN、CKA、RSA 等静态几何指标与跨模型 Procrustes 因果移植之间的空间-深度双重分离。但这属于持续改动中的研究过程与阶段性思考记录，并不是已完成的正式定稿论文，更不是图文分类准确率提升实验。\n"
+                "1. **表征收敛与跨模型对齐**：这是我持续探索的核心兴趣方向之一。我近期开源了阶段性技术博客报告和代码库 `platos-blind-spot`（《Plato's Blind Spot》Working Draft），在 Qwen2.5 与 SmolLM2（360M–3B）上探索 mKNN、CKA、RSA 等静态几何指标与跨模型 Procrustes 因果移植之间的空间-深度双重分离。但这属于持续改动中的研究过程与阶段性思考记录，并不是已完成的正式定稿论文，更不是图文分类准确率提升实验。\n"
                 "2. **LeRobot PushT 模仿学习**：我确认完成了 **50,000 步（五万步）** 的机器人操作模仿学习训练，但那次运行**没有公开记录具体的评估成功率或轨迹数量**，也和跨模型表征对齐是两码事，所以我不能编造成功率数字。"
             ),
             "en_questions": [
@@ -399,7 +399,7 @@ def _qa_blueprints() -> list[dict]:
             ],
             "en_answer": (
                 "Let me separate what is ongoing exploration from what isn't recorded so nothing gets conflated:\n\n"
-                "1. **Representation convergence & latent alignment**: This is an active research direction I'm iterating on. I share an interim working draft and codebase, `platos-blind-spot` (*Static Similarity Is Circuit-Blind*), probing `Qwen2.5` and `SmolLM2` (`360M–3B`) to study why static similarity metrics (mKNN, CKA, RSA) diverge from causal Procrustes transfer across depth. It's a living exploratory report still under revision rather than a finished publication or an image-text accuracy-gain claim.\n"
+                "1. **Representation convergence & latent alignment**: This is an active research direction I'm iterating on. I share an interim technical blog report and codebase, `platos-blind-spot` (*Plato's Blind Spot*), probing `Qwen2.5` and `SmolLM2` (`360M–3B`) to study why static similarity metrics (mKNN, CKA, RSA) diverge from causal Procrustes transfer across depth. It's a living exploratory report still under revision rather than a finished publication or an image-text accuracy-gain claim.\n"
                 "2. **LeRobot PushT training**: The confirmed training run was **50,000 steps** (not 500,000) of robot imitation learning on PushT using LeRobot. Its exact success rate and trajectory count weren't recorded in my public notes, and it's completely separate from representation alignment."
             ),
         },
