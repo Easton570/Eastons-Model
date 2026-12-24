@@ -120,6 +120,8 @@ if (typeof document !== "undefined") (() => {
   const writingView = document.getElementById("writing-view");
   const writingListView = document.getElementById("writing-list-view");
   const writingList = document.getElementById("writing-list");
+  const writingEmpty = document.getElementById("writing-empty");
+  const writingColophon = document.getElementById("writing-colophon");
   const writingArticleView = document.getElementById("writing-article-view");
   const writingBack = document.getElementById("writing-back");
   const articleMeta = document.getElementById("article-meta");
@@ -854,8 +856,10 @@ if (typeof document !== "undefined") (() => {
 
   function renderWritingList() {
     writingList.replaceChildren();
+    let count = 0;
     writingEntries.forEach((entry) => {
       if (!entry || typeof entry.title !== "string") return;
+      count += 1;
       const row = document.createElement("div");
       row.className = "writing-item";
       row.setAttribute("role", "listitem");
@@ -896,6 +900,10 @@ if (typeof document !== "undefined") (() => {
       row.appendChild(mainCol);
       writingList.appendChild(row);
     });
+
+    writingList.hidden = count === 0;
+    if (writingEmpty) writingEmpty.hidden = count > 0;
+    if (writingColophon) writingColophon.hidden = count === 0;
   }
 
   function applyHashRoute() {
