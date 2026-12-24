@@ -226,6 +226,37 @@ HELD_OUT_ACCEPTANCE_CASES = [
         "must_contain_any": ["def ", "return"],
         "must_not_contain": ["CUHK", "Guangxi"],
     },
+    # 9. Creativity Philosophy, Jagged Frontier, New Era Examples & Writing Boundary
+    {
+        "id": "eval_creativity_jagged_frontier_zh",
+        "query": "为什么你认为创新不能被计划？你提到的智能 jagged frontier 又缺哪些模型？",
+        "expected_mode": "personal_rag",
+        "expected_lang": "zh",
+        "required_memories": {"creativity_philosophy_and_jagged_frontier"},
+        "must_contain_any": ["离群值", "jagged frontier", "体验", "设计模型"],
+        "must_not_contain": ["Neon", "向 Easton 本人"],
+    },
+    {
+        "id": "eval_creativity_new_era_zh",
+        "query": "新的创造时代你关注哪些重新发现和重新改造的真实案例？比如矮行星、90年代游戏和 Agent 原生编程语言。",
+        "expected_mode": "personal_rag",
+        "expected_lang": "zh",
+        "required_memories": {"creativity_four_pillars_and_new_era"},
+        "must_contain_any": ["TESS TNO-2", "GPT-6.3 Astra", "Martin Casado", "Rattle", "Exact"],
+        "must_not_contain": ["Neon", "向 Easton 本人"],
+    },
+    {
+        "id": "eval_creativity_measurement_en",
+        "query": "How do you think we can measure creativity without mode collapse, and is your creativity essay live on your website's Writing tab?",
+        "expected_mode": "personal_rag",
+        "expected_lang": "en",
+        "required_memories": {
+            "creativity_philosophy_and_jagged_frontier",
+            "creativity_measurement_and_agency",
+        },
+        "must_contain_any": ["Goodhart", "mode collapse", "Writing", "cleared"],
+        "must_not_contain": ["Neon", "contact Easton directly"],
+    },
 ]
 
 

@@ -725,6 +725,15 @@ a:focus:not(:focus-visible) {
   color: var(--muted);
 }
 
+.writing-empty {
+  margin: 0;
+  padding: 24px 0 0;
+  border-top: 1px solid var(--rule);
+  font-size: 14.5px;
+  line-height: 1.68;
+  color: var(--faint);
+}
+
 .writing-colophon {
   margin: 24px 0 0;
   font-size: 13px;

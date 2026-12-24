@@ -89,11 +89,12 @@ def test_writing_bundle_is_english_privacy_clean_and_in_sync(tmp_path):
     extra_terms = load_local_denylist()
     generated_file = tmp_path / "writing-data.js"
     entries = write_writing_bundle(DEFAULT_WRITING_DIR, generated_file, denylist_terms=extra_terms)
-    assert len(entries) >= 2
+    assert entries == []
     tracked_content = DEFAULT_OUTPUT_FILE.read_text(encoding="utf-8")
     assert generated_file.read_text(encoding="utf-8") == tracked_content, (
         "web/writing-data.js is out of sync with writing/*.md; run scripts/build_writing.py"
     )
+    assert "window.EASTON_WRITING = [];" in tracked_content
     assert not CJK.search(tracked_content)
     assert_clean_text(
         tracked_content,
@@ -107,6 +108,18 @@ def test_writing_bundle_is_english_privacy_clean_and_in_sync(tmp_path):
         extra_terms=extra_terms,
         forbid_persona_split=True,
     )
+
+    sample_dir = tmp_path / "sample_writing"
+    sample_dir.mkdir()
+    (sample_dir / "2026-12-sample.md").write_text(
+        "---\ntitle: Sample Note\ndate: 2026.12\ncategory: Essay\nslug: sample-note\n"
+        "summary: Short test summary.\nprompt: Ask about this sample note.\n---\n\nHello **world**.\n",
+        encoding="utf-8",
+    )
+    sample_entries = build_writing_entries(sample_dir, denylist_terms=extra_terms)
+    assert len(sample_entries) == 1
+    assert sample_entries[0]["slug"] == "sample-note"
+    assert "<strong>world</strong>" in str(sample_entries[0]["html"])
 
 
 def test_research_bundle_is_english_privacy_clean_and_in_sync(tmp_path):
@@ -198,11 +211,10 @@ def test_markdown_compiler_escapes_html_and_blocks_privacy_redlines(tmp_path):
         build_research_entries(unsafe_research, denylist_terms=())
 
 
-def test_research_and_writing_discussion_prompts_retrieve_matching_primary_memories():
+def test_research_and_creativity_prompts_retrieve_matching_primary_memories():
     from persona_rag import PersonaMemoryEngine
 
     engine = PersonaMemoryEngine()
-    writing_entries = {entry["slug"]: entry for entry in build_writing_entries(DEFAULT_WRITING_DIR)}
     research_entries = {entry["slug"]: entry for entry in build_research_entries(DEFAULT_RESEARCH_DIR)}
 
     paper_turn = engine.prepare_turn(str(research_entries["sacrifice-without-negotiation"]["prompt"]))
@@ -213,13 +225,17 @@ def test_research_and_writing_discussion_prompts_retrieve_matching_primary_memor
     assert report_turn.mode == "personal_rag"
     assert report_turn.memory_ids[0] == "current_research_exploration"
 
-    fuzzy_turn = engine.prepare_turn(str(writing_entries["fuzzy-certainty-and-creative-agency"]["prompt"]))
-    assert fuzzy_turn.mode == "personal_rag"
-    assert fuzzy_turn.memory_ids[0] == "future_vision_2027_and_creativity"
+    creativity_turn = engine.prepare_turn("为什么你认为创新不能被计划？什么是你说的智能 jagged frontier？")
+    assert creativity_turn.mode == "personal_rag"
+    assert creativity_turn.memory_ids[0] == "creativity_philosophy_and_jagged_frontier"
 
-    model_turn = engine.prepare_turn(str(writing_entries["on-device-personal-counterpart"]["prompt"]))
-    assert model_turn.mode == "personal_rag"
-    assert "eastons_model_and_engineering" in model_turn.memory_ids[:2]
+    new_era_turn = engine.prepare_turn("新的创造时代里你提到哪些重新发现和重新改造的真实案例？")
+    assert new_era_turn.mode == "personal_rag"
+    assert new_era_turn.memory_ids[0] == "creativity_four_pillars_and_new_era"
+
+    measurement_turn = engine.prepare_turn("你怎么看待量化和泛化创意，避免静态创意评分在古德哈特定律下导致模式坍缩？")
+    assert measurement_turn.mode == "personal_rag"
+    assert measurement_turn.memory_ids[0] == "creativity_measurement_and_agency"
 
 
 def test_homepage_starter_buttons_route_to_intro_and_general():
@@ -253,7 +269,7 @@ def test_static_site_builder_rewrites_assets_and_validates_api_base(tmp_path):
     out_dir = tmp_path / "dist_site"
     summary = build_static_site(output_dir=out_dir, api_base="", denylist_terms=())
     assert summary["research_count"] == 2
-    assert summary["writing_count"] == 2
+    assert summary["writing_count"] == 0
     assert summary["api_base_configured"] is False
     assert (out_dir / ".nojekyll").is_file()
     assert (out_dir / "avatar.jpg").is_file()

@@ -107,9 +107,9 @@ _GENERAL_TECH_OR_STORY = re.compile(
     re.I,
 )
 _OWN_BIOGRAPHY_CUE = re.compile(
-    r"\b(?:your|yours|yourself|easton|parabox|trust4rsi)\b|sacrifice without negotiation|platos-blind-spot|plato'?s blind spot|circuit-blind|"
-    r"(?:\b(?:did|have|do|were|are|will) you\b)|(?:\byou (?:work|worked|study|studied|built|designed|think|value|like|read|plan)\b)|"
-    r"你的|你自己|您自己|你(?:曾|在|做过|参与|负责|研究|读|学|转向|转行|毕业|工作|实习|喜欢|看重|认为|觉得|打算|规划|是|叫|出生|来自)",
+    r"\b(?:your|yours|yourself|easton|parabox|trust4rsi)\b|sacrifice without negotiation|platos-blind-spot|plato'?s blind spot|circuit-blind|创造力所需要的一切|"
+    r"(?:\b(?:did|have|do|were|are|will) you\b)|(?:\byou (?:work|worked|study|studied|built|designed|think|value|like|read|plan|view|believe|argue|mean)\b)|"
+    r"你的|你自己|您自己|你(?:曾|在|做过|参与|负责|研究|读|学|转向|转行|毕业|工作|实习|喜欢|看重|认为|觉得|打算|规划|是|叫|出生|来自|提到|说过|说的|看待)",
     re.I,
 )
 _RUNTIME_STATUS = re.compile(

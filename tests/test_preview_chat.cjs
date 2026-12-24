@@ -130,6 +130,9 @@ test("writing tab renders compiled notes, opens the reader, and hands off discus
   await nextTurn();
 
   assert.equal(document.get("writing-list").children.length, 1);
+  assert.equal(document.get("writing-list").hidden, false);
+  assert.equal(document.get("writing-empty").hidden, true);
+  assert.equal(document.get("writing-colophon").hidden, false);
 
   document.get("nav-writing").dispatchEvent(new Event("click"));
   assert.equal(document.get("chat-view").hidden, true);
@@ -151,6 +154,33 @@ test("writing tab renders compiled notes, opens the reader, and hands off discus
   assert.equal(document.get("writing-view").hidden, true);
   assert.equal(document.get("message").value, "What do you mean by walking forward with fuzzy certainty?");
   assert.equal(document.get("send").disabled, false);
+});
+
+test("empty writing archive hides list/colophon, shows clean empty state, and falls back unknown article hashes", async () => {
+  const document = new Element();
+  document.getElementById = id => document.get(id);
+  document.querySelectorAll = () => [];
+  document.createElement = () => new Element();
+  document.get("message-template").content = { firstElementChild: new Element() };
+
+  const win = new Element();
+  win.location = { protocol: "https:", hostname: "easton570.github.io", hash: "#writing/removed-note" };
+  win.history = { pushState(_state, _title, hash) { win.location.hash = hash; } };
+  win.EASTON_WRITING = [];
+
+  vm.runInNewContext(fs.readFileSync(require.resolve("../web/app.js"), "utf8"), {
+    document, window: win, fetch: async () => { throw new Error("unexpected fetch"); },
+    setTimeout, clearTimeout, setInterval() {}, AbortController,
+  });
+  await nextTurn();
+
+  assert.equal(document.get("writing-list").children.length, 0);
+  assert.equal(document.get("writing-list").hidden, true);
+  assert.equal(document.get("writing-empty").hidden, false);
+  assert.equal(document.get("writing-colophon").hidden, true);
+  assert.equal(document.get("writing-view").hidden, false);
+  assert.equal(document.get("writing-list-view").hidden, false);
+  assert.equal(document.get("writing-article-view").hidden, true);
 });
 
 test("research tab separates publications and ongoing working reports, toggles draft note, and hands off prompts to Chat", async () => {
