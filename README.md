@@ -38,7 +38,7 @@ python3 -m venv .venv-qwen
 ./start-persona.command
 ```
 
-Open `http://127.0.0.1:8000/` in your browser. To stop the background process and free unified memory, run `./stop-persona.command`.
+Open `http://127.0.0.1:8000/` in your browser. To pull the latest `main` memories/code and cleanly restart in one step, run `./start-persona.command --sync` (or `./start-persona.command --restart` to restart locally, `./stop-persona.command` to free unified memory). While the server is running, verified updates to `persona/persona-v2/` (via `git pull` or `python3 persona_rag.py --seal`) hot-reload automatically on the next request without reloading the 4-bit MLX weights.
 
 ## Post-Training & Content Iteration
 

@@ -35,6 +35,12 @@ def requested_language(message: str) -> str:
 ROOT = Path(__file__).resolve().parent
 DEFAULT_PERSONA_V2_BUNDLE = ROOT / "persona" / "persona-v2"
 PERSONA_V2_MANAGED_FILES = ("memories.json", "system.en.txt", "AUDIT.md")
+# Reviewed historical `persona-v2/system.en.txt` SHA-256 digests so existing Mac MLX
+# LoRA adapters trained on earlier `persona-v2` revisions remain seamless across
+# `memories.json` RAG updates without requiring immediate cloud retraining.
+COMPATIBLE_PERSONA_V2_PROMPT_SHA256 = (
+    "957b516b16146d44967fad14351e50af74036c646786830d23d9eef7b9dec218",
+)
 EPISTEMIC_STATES = {
     "confirmed",
     "confirmed_negative",
@@ -107,7 +113,12 @@ _GENERAL_TECH_OR_STORY = re.compile(
     re.I,
 )
 _OWN_BIOGRAPHY_CUE = re.compile(
-    r"\b(?:your|yours|yourself|easton|parabox|trust4rsi)\b|sacrifice without negotiation|platos-blind-spot|plato'?s blind spot|circuit-blind|创造力所需要的一切|"
+    r"\b(?:your|yours|yourself|easton|parabox|trust4rsi)\b|easton'?s model|"
+    r"sacrifice without negotiation|platos-blind-spot|plato'?s blind spot|circuit-blind|self-swap|semantic fossils?|visual fossils?|"
+    r"创造力所需要的一切|jagged frontier|锯齿状前沿|锯齿边缘|创新不能被计划|innovation cannot be planned|can'?t innovation be planned|"
+    r"释放创造力|unlock(?:ing)? creativity|everything creativity needs|"
+    r"(?:量化|泛化)创意|(?:quantify|measure|generalize) creativity|品味基础设施|taste infrastructure|"
+    r"主体性鸿沟|agency divide|creation trending|模糊的确定性|fuzzy certainty|"
     r"(?:\b(?:did|have|do|were|are|will) you\b)|(?:\byou (?:work|worked|study|studied|built|designed|think|value|like|read|plan|view|believe|argue|mean)\b)|"
     r"你的|你自己|您自己|你(?:曾|在|做过|参与|负责|研究|读|学|转向|转行|毕业|工作|实习|喜欢|看重|认为|觉得|打算|规划|是|叫|出生|来自|提到|说过|说的|看待)",
     re.I,
@@ -161,6 +172,16 @@ _TOPIC_EXCLUSIONS = (
     ),
 )
 
+_EN_STOPWORDS = frozenset({
+    "a", "an", "and", "are", "as", "at", "be", "by", "can", "could", "did", "do", "does",
+    "for", "from", "how", "i", "in", "is", "it", "me", "my", "of", "on", "or", "please",
+    "tell", "that", "the", "this", "to", "was", "were", "what", "when", "where", "which",
+    "who", "why", "with", "would", "you", "your",
+})
+_CJK_STOP_UNIGRAMS = frozenset(
+    "的了是在和与或及而也都就但把被让给从到对于中上下里这那个一不没有我你他她它们吗呢吧啊呀么什怎为何请能可说聊聊谈讲问"
+)
+
 
 @dataclass(frozen=True)
 class PreparedPersonaTurn:
@@ -185,16 +206,29 @@ def _strip_task_material(text: str) -> str:
 
 def _tokenize_bilingual(text: str) -> list[str]:
     norm = _normalize(text)
-    words = re.findall(r"[a-z0-9][a-z0-9_+-]*", norm)
+    raw_words = re.findall(r"[a-z0-9][a-z0-9_+-]*", norm)
+    words = [w for w in raw_words if w not in _EN_STOPWORDS]
     cjk_runs = re.findall(r"[\u3400-\u9fff]+", norm)
     cjk_tokens: list[str] = []
     for run in cjk_runs:
-        cjk_tokens.extend(list(run))
+        cjk_tokens.extend(ch for ch in run if ch not in _CJK_STOP_UNIGRAMS)
         if len(run) >= 2:
             cjk_tokens.extend(run[i : i + 2] for i in range(len(run) - 1))
         if len(run) >= 3:
             cjk_tokens.extend(run[i : i + 3] for i in range(len(run) - 2))
-    return words + cjk_tokens
+    tokens = words + cjk_tokens
+    return tokens if tokens else (raw_words + [ch for run in cjk_runs for ch in run])
+
+
+def bundle_fingerprint(bundle_path: Path) -> tuple[tuple[str, int, int], ...]:
+    """Return lightweight `(name, mtime_ns, size)` metadata across all managed files."""
+    bundle = Path(bundle_path).resolve()
+    state = []
+    for name in ("manifest.json", *PERSONA_V2_MANAGED_FILES):
+        target = bundle / name
+        st = target.stat()
+        state.append((name, st.st_mtime_ns, st.st_size))
+    return tuple(state)
 
 
 def compute_persona_v2_manifest(bundle_path: Path = DEFAULT_PERSONA_V2_BUNDLE) -> dict:
@@ -212,8 +246,27 @@ def compute_persona_v2_manifest(bundle_path: Path = DEFAULT_PERSONA_V2_BUNDLE) -
         "profile": "hybrid-rag-v2",
         "memory_count": len(doc.get("memories", [])),
         "files": files,
+        "compatible_system_prompt_sha256": list(COMPATIBLE_PERSONA_V2_PROMPT_SHA256),
         "privacy_policy": "zero_confidential_identifiers_first_person_only",
     }
+
+
+def seal_persona_v2_manifest(bundle_path: Path = DEFAULT_PERSONA_V2_BUNDLE) -> dict:
+    """Privacy-scan managed files, write `manifest.json`, and validate the bundle."""
+    from training.privacy_guard import PrivacyViolationError, scan_files
+
+    bundle = Path(bundle_path).resolve()
+    managed_paths = [bundle / name for name in PERSONA_V2_MANAGED_FILES]
+    violations = scan_files(managed_paths, forbid_persona_split=True)
+    if violations:
+        raise PrivacyViolationError(violations)
+    manifest = compute_persona_v2_manifest(bundle)
+    (bundle / "manifest.json").write_text(
+        json.dumps(manifest, indent=2, ensure_ascii=False) + "\n",
+        encoding="utf-8",
+    )
+    PersonaMemoryEngine(bundle)
+    return manifest
 
 
 class PersonaMemoryEngine:
@@ -287,7 +340,14 @@ class PersonaMemoryEngine:
 
         self.manifest = manifest
         self.bundle_sha256 = hashlib.sha256(manifest_path.read_bytes()).hexdigest()
+        self._fingerprint = bundle_fingerprint(self.bundle_path)
         self._build_index()
+
+    def reload_if_changed(self) -> PersonaMemoryEngine:
+        """Hot-reload the verified memory bundle if any managed file changed on disk."""
+        if bundle_fingerprint(self.bundle_path) == self._fingerprint:
+            return self
+        return PersonaMemoryEngine(self.bundle_path)
 
     def _build_index(self) -> None:
         self._doc_tokens: dict[str, Counter[str]] = {}
@@ -536,3 +596,37 @@ class PersonaMemoryEngine:
             excluded_topics=excluded_topics,
             recommended_temperature_cap=0.35,
         )
+
+
+def _main() -> None:
+    import argparse
+
+    parser = argparse.ArgumentParser(description="Verify or seal the Easton Persona v2 memory bundle.")
+    parser.add_argument("--bundle", type=Path, default=DEFAULT_PERSONA_V2_BUNDLE)
+    parser.add_argument(
+        "--seal",
+        action="store_true",
+        help="Scan managed files with privacy_guard and regenerate manifest.json for live hot-reload.",
+    )
+    args = parser.parse_args()
+    if args.seal:
+        manifest = seal_persona_v2_manifest(args.bundle)
+        print(json.dumps(manifest, indent=2, ensure_ascii=False))
+    else:
+        engine = PersonaMemoryEngine(args.bundle)
+        print(
+            json.dumps(
+                {
+                    "status": "verified",
+                    "bundle_path": str(engine.bundle_path),
+                    "memory_count": len(engine.memories),
+                    "bundle_sha256": engine.bundle_sha256,
+                },
+                indent=2,
+                ensure_ascii=False,
+            )
+        )
+
+
+if __name__ == "__main__":
+    _main()

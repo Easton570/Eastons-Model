@@ -9,7 +9,7 @@ import json
 import math
 import os
 import struct
-from threading import Event
+from threading import Event, Lock
 
 from exact_arithmetic import calculate_exact
 
@@ -143,6 +143,38 @@ def qwen3_lora_projection_shapes(base_config: dict) -> dict[str, tuple[int, int]
     return shapes
 
 
+def _is_compatible_persona_v2_prompt(
+    prompt_path: Path,
+    expected_prompt_hash: str,
+    actual_prompt_hash: str,
+) -> bool:
+    """Accept reviewed historical `persona-v2` prompt hashes only when `manifest.json` verifies the current file."""
+    if prompt_path.name != "system.en.txt":
+        return False
+    manifest_path = prompt_path.parent / "manifest.json"
+    if not manifest_path.is_file():
+        return False
+    try:
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    if (
+        not isinstance(manifest, dict)
+        or manifest.get("schema_version") != 2
+        or manifest.get("bundle_version") != "persona-v2"
+        or manifest.get("profile") != "hybrid-rag-v2"
+    ):
+        return False
+    files = manifest.get("files")
+    compat = manifest.get("compatible_system_prompt_sha256")
+    return (
+        isinstance(files, dict)
+        and files.get("system.en.txt") == actual_prompt_hash
+        and isinstance(compat, list)
+        and expected_prompt_hash in compat
+    )
+
+
 def validate_adapter_path(adapter_path, model_path, *, system_prompt_path=None):
     """Validate an optional local Qwen LoRA before importing MLX or allocating memory."""
     if adapter_path is None:
@@ -173,7 +205,10 @@ def validate_adapter_path(adapter_path, model_path, *, system_prompt_path=None):
         prompt_path = Path(
             DEFAULT_SYSTEM_PROMPT_PATH if system_prompt_path is None else system_prompt_path
         ).expanduser().resolve()
-        if expected_prompt_hash != hashlib.sha256(prompt_path.read_bytes()).hexdigest():
+        actual_prompt_hash = hashlib.sha256(prompt_path.read_bytes()).hexdigest()
+        if expected_prompt_hash != actual_prompt_hash and not _is_compatible_persona_v2_prompt(
+            prompt_path, expected_prompt_hash, actual_prompt_hash
+        ):
             raise ValueError("The adapter requires its matching reviewed system prompt.")
     base = json.loads(base_bytes)
     layers = config.get("num_layers")
@@ -249,6 +284,7 @@ class QwenRuntime:
     ):
         if fact_mode not in {"off", "persona_rag"}:
             raise ValueError("EASTON_FACT_MODE must be 'off' or 'persona_rag'.")
+        self._persona_lock = Lock()
         self.persona_engine = None
         if fact_mode == "persona_rag":
             from persona_rag import PersonaMemoryEngine
@@ -268,6 +304,7 @@ class QwenRuntime:
             )
         if not 1024 <= context_length <= 4096:
             raise ValueError("QWEN_CONTEXT_LENGTH must be between 1024 and 4096 on this local setup.")
+        self._model_path = path
         self.adapter_path = validate_adapter_path(adapter_path, path, system_prompt_path=selected_prompt)
 
         import mlx.core as mx
@@ -307,10 +344,43 @@ class QwenRuntime:
             "context_length": context_length,
             "fact_mode": fact_mode,
             "fact_bundle": fact_bundle,
+            "memory_count": len(self.persona_engine.memories) if self.persona_engine else 0,
+            "fact_bundle_sha256": self.persona_engine.bundle_sha256 if self.persona_engine else None,
             "adapter_active": self.adapter_path is not None,
             "resident_memory_budget_gib": round(resident_budget / 1024**3, 2),
             "defaults": defaults,
         }
+
+    def refresh_persona_engine(self):
+        """Hot-reload verified `persona-v2` memories on disk changes without reloading 4B weights."""
+        if getattr(self, "persona_engine", None) is None:
+            return None
+        lock = getattr(self, "_persona_lock", None)
+        if lock is None:
+            lock_cm = None
+        else:
+            lock_cm = lock
+        if lock_cm is not None:
+            lock_cm.acquire()
+        try:
+            current = self.persona_engine
+            updated = current.reload_if_changed()
+            if updated is not current:
+                if getattr(self, "adapter_path", None) is not None and getattr(self, "_model_path", None) is not None:
+                    validate_adapter_path(
+                        self.adapter_path,
+                        self._model_path,
+                        system_prompt_path=updated.bundle_path / "system.en.txt",
+                    )
+                self.persona_engine = updated
+                self.system_prompt = updated.base_system_prompt
+                if isinstance(getattr(self, "info", None), dict):
+                    self.info["memory_count"] = len(updated.memories)
+                    self.info["fact_bundle_sha256"] = updated.bundle_sha256
+            return self.persona_engine
+        finally:
+            if lock_cm is not None:
+                lock_cm.release()
 
     def prepare(self, payload):
         history = [(turn.user, turn.assistant) for turn in payload.history]
@@ -319,7 +389,8 @@ class QwenRuntime:
             if len(self.tokenizer.encode(calculation, add_special_tokens=False)) > payload.max_new_tokens:
                 raise AnswerBudgetTooSmall("Increase max_new_tokens to fit the complete calculation result.")
             return ApprovedReply(calculation, history[-31:], payload.message, "arithmetic")
-        persona_engine = getattr(self, "persona_engine", None)
+        refresh = getattr(self, "refresh_persona_engine", None)
+        persona_engine = refresh() if callable(refresh) else getattr(self, "persona_engine", None)
         if persona_engine is not None:
             turn = persona_engine.prepare_turn(payload.message, history)
             if turn.mode == "status":

@@ -71,15 +71,24 @@ mkdir -p adapters
 unzip -o easton-persona-v2-mlx.zip -d adapters/
 ```
 
-3. Stop any running server (`./stop-persona.command`) and start Persona v2:
+3. Start (or cleanly restart) Persona v2:
 
-```bash
-./start-persona.command
+```zsh
+./start-persona.command --restart
 ```
+
+To pull the latest `persona-v2` memories and runtime from `origin/main` and restart in one command later, run:
+
+```zsh
+./start-persona.command --sync
+```
+
+If the server is already running, verified updates to `persona/persona-v2/memories.json` (either from `git pull` or after running `.venv-qwen/bin/python persona_rag.py --seal`) hot-reload automatically on the next `/api/health` or `/api/chat` call without reloading the 4-bit MLX weights or retraining your existing LoRA adapter.
 
 Open `http://127.0.0.1:8000/`. `/api/health` will report:
 - `fact_mode: "persona_rag"`
 - `fact_bundle: "persona-v2"`
+- `memory_count: 27`
 - `adapter_active: true`
 
 ---

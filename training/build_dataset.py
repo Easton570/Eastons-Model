@@ -655,6 +655,37 @@ def _qa_blueprints() -> list[dict]:
                 "To keep the AI era from widening an 'agency divide,' democratizing creativity takes four levers: **demystifying creation** into everyday life, **lowering blank-chatbox friction** with low-floor/wide-walls/high-ceiling tools, building **taste infrastructure** against AI slop, and letting visible, remixable creations spark the next creator—coming full circle to Demis Hassabis's ten-year-old chess vision of uniting brilliant minds to explore unseen futures in parallel."
             ),
         },
+        # --- 24. Plato's Blind Spot Quantitative Findings & Open VLM Questions ---
+        {
+            "group": "platos_blind_spot_quant",
+            "memory_ids": [
+                "current_research_exploration",
+                "platos_blind_spot_findings",
+            ],
+            "closed_book": True,
+            "zh_questions": [
+                "详细介绍一下你《Plato's Blind Spot》技术博客报告里的四个静态指标盲区、双重分离曲线和词表解耦实验结果。",
+                "在 Plato's Blind Spot 里，为什么 CKA 和 RSA 高达 0.98 却对应 0% 迁移？100% 未见答案和静态解嵌入对照结果如何？",
+            ],
+            "zh_answer": (
+                "在《Plato's Blind Spot》（仍处于持续迭代中的阶段性技术博客报告与开源代码，单张免费 Colab T4 可完整复现）中，我们在 `Qwen2.5`（0.5B/3B）与 `SmolLM2`（360M/1.7B）四个跨家族方向上检验了静态表征相似度与自回归电路因果兼容性之间的鸿沟：\n\n"
+                "1. **四种静态指标对称失效**：在末尾提示词位 `t_last` 最大化 mKNN（k=10）、Linear CKA、Debiased CKA 或 RSA，16 组配对-指标组合中有 **15 组选出 0.0% 跨模型迁移层**（仅 1 组 0.3%），即便 CKA 与 RSA 高达 `0.97–0.99`（因为提取前仅对齐共享句法模板簇）；在主语末尾位 `t_subj`，四种指标均过晚达峰于 `71%–92%` 相对深度，此时下游敏感度雅可比已趋近于零，测到的只是无人读取的**“退休语义化石”**。\n"
+                "2. **空间-深度双重分离**：使用 Frobenius 预归一化闭式正交 Procrustes 旋转（尺度 `s = ||B||_F / ||A||_F`），中层主语位迁移达 **31.1%–47.5%**，深层末尾位迁移达 **82.0%–91.8%**，全部在 **75.0%–81.2%** 相对深度窄带内完成交叉交接，且与目标模型自身因果上限 `Self-swap` 呈 `+0.829` 至 `+0.999` 的 Spearman 强相关。\n"
+                "3. **输出词表解耦压力测试**：构造零隐藏态的 RMSNorm 有效解嵌入旋转 $R_{W_U}$（基于 2,000 个排除测试答案的共享词）并强制 **100% 未见答案切分**后，深层隐藏态旋转仍达到 **39.5%–64.0%**（Random/Shuffled/MeanKey 三项下界对照均归零），在所有方向上领先纯 $R_{W_U}$ 达 **16.4–59.7 个百分点**（例如 `SmolLM2-1.7B → Qwen2.5-3B` 第 32/36 层为 `64.0%` vs `4.3%`）。\n\n"
+                "这也引出了直接的实践建议与开放问题：跨模型对齐或拼接前应先跑廉价的模型内 `Self-swap` 定位因果活跃窗口；同时这一结果仅基于单跳 CounterFact（最高 3B 基座），下一步我正关注 7B–70B、SFT/RLHF 模型、多跳电路，以及开源多模态模型（如 `Qwen2-VL`、`SmolVLM`，呼应 *FastV* 视觉 token 注意力衰减）中的深层跨模态高相似度究竟反映多模态融合还是“退休视觉化石”。"
+            ),
+            "en_questions": [
+                "Walk me through the quantitative findings, unembedding controls, and open VLM questions in your Plato's Blind Spot technical blog report.",
+                "Why do mKNN, Linear CKA, Debiased CKA, and RSA pick 0% transfer layers in Plato's Blind Spot, and how much late-layer transfer survives 100% unseen answers?",
+            ],
+            "en_answer": (
+                "In *Plato's Blind Spot* (an actively iterating technical blog report and Colab T4 codebase rather than a finalized paper), we tested static representation similarity against causal transplantation across four cross-family directions spanning `Qwen2.5` (0.5B/3B) and `SmolLM2` (360M/1.7B):\n\n"
+                "1. **Symmetric failure of all four static metrics**: At the final prompt token `t_last`, maximizing mKNN (k=10), Linear CKA, Debiased CKA, or RSA selects **0.0%-transfer layers in 15 of 16 pair-metric combinations** (0.3% in the 16th), even while CKA and RSA reach `0.97–0.99` on shared early syntactic template clusters. At the subject token `t_subj`, all four peak too late (`71%–92%` depth) on **retired semantic fossils** whose downstream recipient Jacobian has already collapsed toward zero.\n"
+                "2. **Universal spatial-depth double dissociation**: Zero-training orthogonal Procrustes swaps (with Frobenius pre-normalization and scale `s = ||B||_F / ||A||_F`) reach **31.1%–47.5%** mid-layer subject transfer and **82.0%–91.8%** late final-token transfer, crossing over inside **75.0%–81.2%** relative depth and tracking within-model `Self-swap` ceilings with Spearman correlations from `+0.829` to `+0.999`.\n"
+                "3. **Output-vocabulary stress test**: Against a zero-hidden-state RMSNorm effective unembedding rotation $R_{W_U}$ (fit on 2,000 shared words excluding test answers) and strict **100% answer-disjoint splits**, late hidden-state rotation still achieves **39.5%–64.0%** accuracy (with Random, Shuffled, and MeanKey controls at `0.0%`), outperforming pure $R_{W_U}$ by **16.4 to 59.7 percentage points** in every direction (`64.0%` vs `4.3%` on `SmolLM2-1.7B → Qwen2.5-3B` at layer 32/36).\n\n"
+                "Practically, researchers should run cheap within-model `Self-swap` sweeps to locate causally active windows before fitting cross-model maps. Within honesty boundaries, these results cover single-hop CounterFact on base models up to 3B—leaving 7B–70B checkpoints, SFT/RLHF models, multi-hop circuits, and testing open VLMs (`Qwen2-VL`, `SmolVLM`, cf. *FastV*) for 'retired visual fossils' as exciting next steps."
+            ),
+        },
     ]
 
 

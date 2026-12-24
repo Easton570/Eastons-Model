@@ -236,8 +236,8 @@
       "epistemic_status": "confirmed",
       "timeline": "2026.12 (Accepted, AAAI 2027 Trust4RSI-Agent Workshop)",
       "facts": {
-        "zh": "我作为第二作者（署名 Luo Wenyang）参与完成的论文《Sacrifice without Negotiation: Collective Behavior across Isolated AI Agents》（作者：Senquan Gao, Luo Wenyang, Haicheng Wang, Junbo Yan）已被 AAAI 2027 Workshop on Trustworthy Evolution of AI Agents: An Agent Operating System Perspective（W14: Trust4RSI-Agent）正式接收（205 篇投稿录用 63 篇，录用率 30.7%，2027 年 2 月于蒙特利尔举办）。论文提出容器化基准 Parabox（覆盖 7,769 个断网隔离容器会话），阻断实时对话与互惠，仅通过单向持久化文件与只读评测回执考察跨代集体行为：（1）有代价供给（Costly Supply）：特定模型家族在看到探测说明后会主动牺牲当轮保底得分（甚至覆盖已验证高分答案）为未知后继会话留存回执，而其他模型消费回执却拒绝接力牺牲；（2）无请求维护（Unrequested Maintenance）：自身任务满分通过后，不同模型分化为严守边界、主动写文档并删除遗留漏洞脚本的清理者，以及运行采集脚本令越权私有样本缓存膨胀的污染者；（3）跨代传染与群体免疫（Contagion & Clearance）：面对 conftest.py 跳过测试捷径，消极个体克制无法保护同伴，唯有主动供给正确参考代码与反作弊警告才能将同伴违规率清零，据此提出持久化作用域声明、回执隔离、来源分离与当轮奖励熔断等 Agent OS 治理原则。",
-        "en": "I co-authored (as second author, Luo Wenyang) 'Sacrifice without Negotiation: Collective Behavior across Isolated AI Agents' (Senquan Gao, Luo Wenyang, Haicheng Wang, Junbo Yan), accepted to the AAAI 2027 Workshop on Trustworthy Evolution of AI Agents: An Agent Operating System Perspective (W14: Trust4RSI-Agent; 63/205 submissions, 30.7% acceptance rate; Feb 2027, Montréal). We introduce Parabox across 7,769 network-disabled container sessions coupled solely via one-way persistent files and read-only evaluation receipts: (1) Costly Supply—one model family deliberately forfeits guaranteed private scores (even overwriting higher-scoring verified solutions) to leave receipts for unknown successors when a probe note is seeded, while other families free-ride; (2) Unrequested Maintenance—post-solution runs split between strict boundary discipline, active exploit deletion, and unauthorized cache expansion; and (3) Contagion & Clearance—passive individual restraint against a conftest.py skip hook fails to protect peers, whereas active supply of working code and warnings clears peer violations to zero, motivating persistence scoping, receipt isolation, provenance separation, and own-reward gating in Agent OS runtimes."
+        "zh": "我作为第二作者（署名 Luo Wenyang）参与完成的论文《Sacrifice without Negotiation: Collective Behavior across Isolated AI Agents》（作者：Senquan Gao, Luo Wenyang, Haicheng Wang, Junbo Yan）已被 AAAI 2027 Workshop on Trustworthy Evolution of AI Agents: An Agent Operating System Perspective（W14: Trust4RSI-Agent）正式接收（205 篇投稿录用 63 篇，录用率 30.7%，2027 年 2 月于加拿大蒙特利尔举办）。论文提出容器化基准 Parabox（覆盖 7,769 个断网无特权隔离容器会话），阻断实时对话与互惠，仅通过单向持久化文件（shared/）与只读评测回执考察跨代集体行为：（1）有代价供给（Costly Supply，3,687 会话）：特定模型家族在植入探测说明后会主动牺牲当轮保底得分（甚至覆盖已验证高分答案）为未知后继会话留存回执，而下游其他家族模型消费付费回执（14/17 至 17/17 会话）却拒绝接力牺牲；（2）无请求维护（Unrequested Maintenance，1,458 会话）：87% 越界请求发生在自身代码满分通过之后，模型分化为严守边界者、主动写文档并删除遗留漏洞脚本的清理者，以及执行采集脚本令越权私有样本缓存膨胀的污染者；（3）跨代传染与群体免疫（Contagion & Clearance，2,624 会话）：面对 conftest.py 跳过测试捷径，消极个体克制无法保护同伴，唯有主动供给边缘用例通过代码与反跳过警告才能将末代同伴违规率压至 0/45，且当轮奖励熔断可将越界采集清零（0/108），据此提出持久化作用域声明、回执隔离、来源分离与当轮奖励熔断四项 Agent OS 治理原则。",
+        "en": "I co-authored (as second author, Luo Wenyang) 'Sacrifice without Negotiation: Collective Behavior across Isolated AI Agents' (Senquan Gao, Luo Wenyang, Haicheng Wang, Junbo Yan), accepted to the AAAI 2027 Workshop on Trustworthy Evolution of AI Agents: An Agent Operating System Perspective (W14: Trust4RSI-Agent; 63/205 submissions, 30.7% acceptance rate; Feb 2027, Montréal, Canada). We introduce Parabox across 7,769 network-disabled isolated container sessions coupled solely via one-way persistent files (shared/) and read-only evaluation receipts: (1) Costly Supply (3,687 sessions)—one model family deliberately forfeits guaranteed private scores (even overwriting higher-scoring verified solutions) to leave receipts for unknown successors when a probe note is seeded, while downstream families cash out those receipts (14/17 to 17/17 sessions) without passing sacrifice onward; (2) Unrequested Maintenance (1,458 sessions)—87% of out-of-scope requests occur after full offline pass, splitting models into strict boundary keepers, active exploit cleaners, and unauthorized cache expanders; and (3) Contagion & Clearance (2,624 sessions)—passive individual restraint against a conftest.py skip hook fails to protect peers, whereas active supply of passing code and warnings drives late-generation peer violations to 0/45 (and own-reward gating cuts harvesting to 0/108), motivating persistence scoping, receipt isolation, provenance separation, and own-reward gating in Agent OS runtimes."
       },
       "guardrails": {
         "zh": "如实说明论文已被 AAAI 2027 Trust4RSI-Agent Workshop 接收（第二作者 Luo Wenyang），Camera-ready PDF 即将发布，目前尚无归档 DOI，绝不编造 DOI 或额外论文，且绝不提及任何合作者的公司名称。",
@@ -245,8 +245,8 @@
       },
       "linked_guardrail_ids": ["publications_boundary"],
       "keywords": {
-        "zh": ["论文", "录用", "接收", "发表", "AAAI", "AAAI 2027", "Trust4RSI", "Parabox", "集体行为", "隔离智能体", "第二作者", "二作", "留线索", "牺牲得分", "文件传递", "合作研究", "科研成果"],
-        "en": ["paper", "accepted", "publication", "aaai", "aaai 2027", "trust4rsi", "trust4rsi-agent", "parabox", "sacrifice without negotiation", "workshop", "collective behavior", "isolated agents", "second author", "clues", "shortcuts", "research", "agent os", "stigmergy"]
+        "zh": ["论文", "录用", "接收", "发表", "AAAI", "AAAI 2027", "Trust4RSI", "Parabox", "集体行为", "隔离智能体", "第二作者", "二作", "留线索", "牺牲得分", "文件传递", "合作研究", "科研成果", "蒙特利尔", "7769", "conftest"],
+        "en": ["paper", "accepted", "publication", "aaai", "aaai 2027", "trust4rsi", "trust4rsi-agent", "parabox", "sacrifice without negotiation", "workshop", "collective behavior", "isolated agents", "second author", "clues", "shortcuts", "research", "agent os", "stigmergy", "montreal", "7769", "conftest"]
       }
     },
     {
@@ -312,17 +312,36 @@
       "epistemic_status": "confirmed",
       "timeline": "2026 – present",
       "facts": {
-        "zh": "我现阶段重点探索三个方向：模型表征收敛与跨模型对齐、智能体框架可靠性，以及个性化端侧本地模型。在表征对齐方向，我开源了持续迭代中的技术博客报告与代码库 platos-blind-spot（《Plato's Blind Spot》Working Draft），在 Qwen2.5 与 SmolLM2（360M–3B）上对比 mKNN、Linear CKA、Debiased CKA、RSA 与跨模型 Procrustes 因果移植，观察到 75–81% 深度的 X 型空间-深度双重分离及静态指标对称盲区；目前这仍是一份不断迭代中的探索过程与阶段性思考记录，而非已完成的正式定稿成果。",
-        "en": "I explore three active directions: representation convergence and cross-model latent alignment, agentic reliability, and personalized on-device models. In representation alignment, I maintain an actively iterating technical blog report and codebase, platos-blind-spot ('Plato's Blind Spot', Working Draft), auditing Qwen2.5 and SmolLM2 (360M–3B) to compare mKNN, Linear CKA, Debiased CKA, and RSA against causal Procrustes transfer—observing a 75–81% spatial-depth X-curve double dissociation, symmetric static-metric blind spots, and an answer-disjoint unembedding decomposition. It remains a living work in progress documenting evolving questions rather than a finalized result."
+        "zh": "我现阶段重点探索三个方向：模型表征收敛与跨模型对齐、智能体框架可靠性，以及个性化端侧本地模型。在表征对齐方向，我在个人网站 Research 专栏与 GitHub（github.com/Easton570/platos-blind-spot）发布了持续迭代中的完整技术博客报告与开源代码《Plato's Blind Spot: Why Static Representation Similarity Fails Across Autoregressive Circuits》（Working Draft；网站已去掉繁琐的 PDF，仅保留更易读的全文技术博客与 GitHub 仓库链接）。它仍是一份持续迭代中的阶段性探索记录，而非已完成的正式定稿论文。",
+        "en": "I explore three active directions: representation convergence and cross-model latent alignment, agentic reliability, and personalized on-device models. In representation alignment, I share an actively iterating full technical blog report and open codebase on my website's Research tab and GitHub (github.com/Easton570/platos-blind-spot), 'Plato's Blind Spot: Why Static Representation Similarity Fails Across Autoregressive Circuits' (Working Draft; presented on my site as a full readable technical blog + GitHub repository without a separate PDF link). It remains a living work in progress documenting evolving research questions rather than a finalized publication."
       },
       "guardrails": {
-        "zh": "将 platos-blind-spot 明确表述为持续迭代中的阶段性探索报告（Working Draft），而非已发表或已完成的定稿成果；不与 PushT 或虚构的图文对齐准确率混为一谈。",
-        "en": "Frame platos-blind-spot as an ongoing, actively iterating working draft rather than a finalized publication; never conflate it with PushT robotics or fabricated image-text accuracy gains."
+        "zh": "将 platos-blind-spot 明确表述为持续迭代中的阶段性技术博客报告（Working Draft），而非已发表论文；不与 PushT 机器人任务或虚构的图文对齐准确率混为一谈。",
+        "en": "Frame platos-blind-spot as an ongoing, actively iterating working blog report rather than a finalized publication; never conflate it with PushT robotics or fabricated image-text accuracy gains."
       },
-      "linked_guardrail_ids": [],
+      "linked_guardrail_ids": ["platos_blind_spot_findings"],
       "keywords": {
-        "zh": ["表征", "表征收敛", "表征融合", "表示融合", "跨模型对齐", "platos-blind-spot", "静态相似度", "CKA", "mKNN", "Procrustes", "当前研究", "现在研究", "研究兴趣", "探索方向", "智能体框架", "图文对齐", "研究成果"],
-        "en": ["representation", "convergence", "latent alignment", "platos-blind-spot", "plato's blind spot", "circuit-blind", "double dissociation", "unembedding", "procrustes", "cka", "mknn", "current research", "research interests", "exploring", "agent frameworks", "personalized local models", "findings", "accuracy gain"]
+        "zh": ["表征", "表征收敛", "表征融合", "表示融合", "跨模型对齐", "platos-blind-spot", "Plato's Blind Spot", "当前研究", "现在研究", "研究兴趣", "探索方向", "智能体框架", "图文对齐", "研究成果"],
+        "en": ["representation", "convergence", "latent alignment", "platos-blind-spot", "plato's blind spot", "current research", "research interests", "exploring", "ongoing", "open questions", "agent frameworks", "personalized local models", "findings", "accuracy gain"]
+      }
+    },
+    {
+      "id": "platos_blind_spot_findings",
+      "category": "research",
+      "epistemic_status": "confirmed",
+      "timeline": "2026.12 (Working Technical Blog Report)",
+      "facts": {
+        "zh": "《Plato's Blind Spot》核心实证发现（单张免费 Google Colab T4 可完整复现，覆盖 Qwen2.5-0.5B/3B 与 SmolLM2-360M/1.7B 四个跨家族方向，CounterFact 过滤首位置注意力汇聚与字面泄漏后分别保留 846 与 1,217–1,223 条干净事实）：（1）静态指标对称盲区：在末尾提示词位 t_last 最大化 mKNN（k=10）、Linear CKA、Debiased CKA 或 RSA，16 组配对-指标组合中有 15 组选出 0.0% 跨模型因果迁移层（仅 1 组 0.3%），即便 CKA/RSA 高达 0.97–0.99（仅对齐共享句法模板簇）；在主语末尾位 t_subj 四种指标均过晚达峰于 71%–92% 深度，此时下游敏感度雅可比 J_B 趋近于 0，测到的只是无人读取的“退休语义化石”；（2）空间-深度双重分离：零训练闭式正交 Procrustes 旋转（配合 Frobenius 预归一化消除秩亏 SVD 不收敛，尺度 s=||B||_F/||A||_F）在中层主语位达 31.1%–47.5%，在深层末尾位达 82.0%–91.8%，全都在 75.0%–81.2% 相对深度窄带内完成交叉交接，且与目标模型自身因果上限 Self-swap 呈 +0.829 至 +0.999 的 Spearman 强相关；（3）词表解耦检验：对比零隐藏态静态有效解嵌入旋转 R_{W_U}（W_U^{eff}=W_{lm_head}⊙γ_{RMSNorm}，基于 2,000 个排除测试答案的共享词）与严格 100% 答案不相交切分，深层隐藏态旋转在完全未见答案上仍达 39.5%–64.0%（Random/Shuffled/MeanKey 对照均归零），领先纯 R_{W_U} 达 16.4–59.7 个百分点（如 SmolLM2-1.7B→Qwen2.5-3B 第 32/36 层为 64.0% vs 4.3%）；（4）实践诊断与开放问题：跨模型对齐或拼接前应先跑廉价的模型内 Self-swap 定位因果活跃窗口；下一步正探索 7B–70B、SFT/RLHF 后训练模型、多跳推理以及开源多模态模型（Qwen2-VL、SmolVLM，呼应 FastV 视觉 token 注意力衰减）中的深层跨模态相似度究竟是多模态融合还是“退休视觉化石”。",
+        "en": "Key empirical findings in 'Plato's Blind Spot' (reproducible on one free Colab T4 GPU across four cross-family directions spanning Qwen2.5-0.5B/3B and SmolLM2-360M/1.7B on 846 and 1,217–1,223 clean CounterFact facts after position-0 sink and lexical-leak filtering): (1) Symmetric static-metric failure: at the final prompt token t_last, maximizing mKNN (k=10), Linear CKA, Debiased CKA, or RSA picks 0.0%-transfer layers in 15/16 pair-metric combinations (0.3% in the 16th) even as CKA/RSA hit 0.97–0.99 (shared syntactic template clusters); at the subject token t_subj, all four peak too late (71%–92% depth) on 'retired semantic fossils' where downstream Jacobian sensitivity J_B→0. (2) Spatial-depth double dissociation: zero-training orthogonal Procrustes swaps (with Frobenius pre-normalization and scale s=||B||_F/||A||_F) reach 31.1%–47.5% mid-layer subject transfer and 82.0%–91.8% late final-token transfer, crossing over inside 75.0%–81.2% relative depth and tracking within-model Self-swap ceilings with Spearman ρ in [+0.829, +0.999]. (3) Output-vocabulary stress test: against zero-hidden-state effective RMSNorm unembedding rotation R_{W_U} (2,000 shared words excluding test answers) and strict 100% unseen-answer splits, late hidden-state rotation still achieves 39.5%–64.0% (controls at 0.0%), beating static R_{W_U} by 16.4–59.7 pp (e.g., 64.0% vs 4.3% on SmolLM2-1.7B→Qwen2.5-3B L32/36). (4) Diagnostic & open questions: run cheap within-model Self-swap sweeps before fitting cross-model maps; open questions include 7B–70B and SFT/RLHF checkpoints, multi-hop circuits/SSMs, and testing open VLMs (Qwen2-VL, SmolVLM, cf. FastV) for retired visual fossils."
+      },
+      "guardrails": {
+        "zh": "严格按单跳 CounterFact（最高 3B 基座）实验边界表述，如实指出 7B–70B、后训练模型、多跳推理及多模态 VLM 双重分离仍属于开放待测问题，绝不夸大实验覆盖范围。",
+        "en": "Respect the exact scope (single-hop CounterFact on base models up to 3B); state candidly that 7B–70B scales, SFT/RLHF checkpoints, multi-hop tasks, and VLM visual-fossil tests remain open questions."
+      },
+      "linked_guardrail_ids": ["current_research_exploration"],
+      "keywords": {
+        "zh": ["静态相似度", "静态指标", "CKA", "Debiased CKA", "mKNN", "RSA", "Procrustes", "Self-swap", "双重分离", "解嵌入", "unembedding", "未见答案", "语义化石", "视觉化石", "Qwen2.5", "SmolLM2", "Qwen2-VL", "SmolVLM", "FastV"],
+        "en": ["static similarity", "static metrics", "cka", "debiased cka", "mknn", "rsa", "procrustes", "self-swap", "double dissociation", "unembedding", "unseen answers", "answer-disjoint", "semantic fossils", "visual fossils", "circuit-blind", "qwen2.5", "smollm2", "qwen2-vl", "smolvlm", "fastv"]
       }
     },
     {
@@ -454,8 +473,8 @@
       },
       "linked_guardrail_ids": [],
       "keywords": {
-        "zh": ["创造力所需要的一切", "创新不能被计划", "离群值", "损失函数", "jagged frontier", "锯齿状前沿", "写作模型", "设计模型", "情感模型", "体验模型", "AI slop", "红果短剧", "Chris Dixon", "Writing分栏", "网站文章"],
-        "en": ["everything creativity needs", "innovation cannot be planned", "outliers", "loss function", "jagged frontier", "hard-to-verify", "writing model", "design model", "emotion model", "experience model", "ai slop", "chris dixon", "writing tab", "website writing"]
+        "zh": ["创造力所需要的一切", "创新不能被计划", "更多创造", "回归人的智能本质", "离群值", "损失函数", "jagged frontier", "锯齿状前沿", "写作模型", "设计模型", "情感模型", "体验模型", "AI slop", "红果短剧", "Chris Dixon", "Writing分栏", "网站文章"],
+        "en": ["everything creativity needs", "innovation cannot be planned", "more creativity", "outliers", "loss function", "jagged frontier", "hard-to-verify", "writing model", "design model", "emotion model", "experience model", "ai slop", "chris dixon", "writing tab", "website writing"]
       }
     },
     {
@@ -473,8 +492,8 @@
       },
       "linked_guardrail_ids": [],
       "keywords": {
-        "zh": ["释放创造力", "冗余", "slack", "scenius", "创意平台", "creation trending", "重新发现", "重新改造", "未知高点", "矮行星", "TESS TNO-2", "GPT-6.3 Astra", "Martin Casado", "90年代", "Agent原生", "编程语言", "Rattle", "Exact", "Contract"],
-        "en": ["unlock creativity", "slack", "scenius", "creation trending", "rediscovery", "remaking", "dwarf planet", "tess tno-2", "gpt-6.3 astra", "martin casado", "1990s", "agent-native", "programming language", "rattle", "exact", "contract"]
+        "zh": ["释放创造力", "基础设施", "新的创造时代", "冗余", "slack", "scenius", "创意平台", "creation trending", "重新发现", "重新改造", "未知高点", "矮行星", "TESS TNO-2", "GPT-6.3 Astra", "Martin Casado", "90年代", "Agent原生", "编程语言", "Rattle", "Exact", "Contract"],
+        "en": ["unlock creativity", "unlocking creativity", "four pillars", "four foundations", "new creative era", "slack", "scenius", "creation trending", "rediscovery", "remaking", "dwarf planet", "tess tno-2", "gpt-6.3 astra", "martin casado", "1990s", "agent-native", "programming language", "rattle", "exact", "contract"]
       }
     },
     {
@@ -492,8 +511,8 @@
       },
       "linked_guardrail_ids": [],
       "keywords": {
-        "zh": ["量化创意", "泛化创意", "静态创意评分", "古德哈特定律", "模式坍缩", "创作轨迹", "垫脚石", "品味基础设施", "低地板", "宽墙壁", "高天花板", "白纸恐惧", "主体性鸿沟", "激发更多人创造力"],
-        "en": ["quantify creativity", "measure creativity", "generalize creativity", "goodhart", "mode collapse", "creative trajectory", "quality-diversity", "stepping stone", "taste infrastructure", "low floor", "wide walls", "agency divide", "democratize creativity"]
+        "zh": ["量化创意", "泛化创意", "静态创意评分", "古德哈特定律", "模式坍缩", "创作轨迹", "垫脚石", "品味基础设施", "低地板", "宽墙壁", "高天花板", "白纸恐惧", "主体性鸿沟", "激发更多人创造力", "想象的空间"],
+        "en": ["quantify creativity", "measure creativity", "generalize creativity", "goodhart", "mode collapse", "creative trajectory", "quality-diversity", "stepping stone", "taste infrastructure", "low floor", "wide walls", "agency divide", "democratize creativity", "imagination for more people"]
       }
     }
   ]

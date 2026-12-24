@@ -259,6 +259,31 @@ def test_adapter_with_prompt_digest_requires_the_matching_reviewed_prompt(adapte
         validate_adapter_path(fixture.adapter, fixture.model, system_prompt_path=prompt)
 
 
+def test_adapter_accepts_dec6_compatible_persona_v2_prompt_and_rejects_tampering(adapter_fixture, tmp_path):
+    import shutil
+    from persona_rag import COMPATIBLE_PERSONA_V2_PROMPT_SHA256, DEFAULT_PERSONA_V2_BUNDLE
+
+    fixture = adapter_fixture
+    fixture.config["system_prompt_sha256"] = COMPATIBLE_PERSONA_V2_PROMPT_SHA256[0]
+    fixture.save()
+    assert validate_adapter_path(fixture.adapter, fixture.model) == fixture.adapter
+
+    copied_bundle = tmp_path / "tampered-persona-v2"
+    shutil.copytree(DEFAULT_PERSONA_V2_BUNDLE, copied_bundle)
+    (copied_bundle / "system.en.txt").write_text("Tampered unreviewed prompt.\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="matching reviewed system prompt"):
+        validate_adapter_path(
+            fixture.adapter,
+            fixture.model,
+            system_prompt_path=copied_bundle / "system.en.txt",
+        )
+
+    fixture.config["system_prompt_sha256"] = "f" * 64
+    fixture.save()
+    with pytest.raises(ValueError, match="matching reviewed system prompt"):
+        validate_adapter_path(fixture.adapter, fixture.model)
+
+
 @pytest.mark.parametrize("enabled", [False, True])
 def test_runtime_loads_only_explicit_adapter_and_keeps_defaults(adapter_fixture, monkeypatch, enabled):
     import qwen_runtime
