@@ -395,3 +395,173 @@ def test_two_stage_peft_to_mlx_export_is_mathematically_lossless_and_loads_in_pe
     assert events[-1]["reply"] == "我是 Easton。"
     # Temperature cap (0.35) automatically reduces hallucinations on personal turns
     assert sampler_calls[-1]["temp"] == 0.35
+
+
+def test_live_hot_reload_updates_rag_memories_and_health_without_reloading_weights(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+    from persona_rag import seal_persona_v2_manifest
+    from server import create_app
+
+    copied_bundle = tmp_path / "live-persona-v2"
+    shutil.copytree(DEFAULT_PERSONA_V2_BUNDLE, copied_bundle)
+
+    model_dir = tmp_path / "mlx-base"
+    model_dir.mkdir()
+    (model_dir / "config.json").write_text(json.dumps(QWEN3_4B_BASE_CONFIG), encoding="utf-8")
+    (model_dir / "model.safetensors").write_bytes(b"mock")
+
+    mx = ModuleType("mlx.core")
+    mx.metal = SimpleNamespace(is_available=lambda: True)
+    mx.set_cache_limit = lambda value: None
+    mx.set_wired_limit = lambda value: None
+    mx.device_info = lambda: {"max_recommended_working_set_size": 4 * 1024**3}
+    mx.clear_cache = lambda: None
+    mlx = ModuleType("mlx")
+    mlx.core = mx
+    mlx_lm = ModuleType("mlx_lm")
+    loaded_calls = []
+
+    class RuntimeTok:
+        eos_token_ids = {1}
+        last_messages = None
+
+        def encode(self, text, **kwargs):
+            return list(range(len(text)))
+
+        def apply_chat_template(self, messages, **kwargs):
+            self.last_messages = messages
+            return list(range(min(1024, sum(len(m["content"]) for m in messages))))
+
+    def fake_stream_generate(*a, **kw):
+        yield SimpleNamespace(text="已热更新召回。", generation_tokens=4, generation_tps=40.0, peak_memory=2.4)
+
+    tok = RuntimeTok()
+    mlx_lm.load = lambda path, **kw: (loaded_calls.append((path, kw)) or (object(), tok))
+    mlx_lm.stream_generate = fake_stream_generate
+    sampling = ModuleType("mlx_lm.sample_utils")
+    sampling.make_sampler = lambda **kw: kw
+    for mod_name, mod in [("mlx", mlx), ("mlx.core", mx), ("mlx_lm", mlx_lm), ("mlx_lm.sample_utils", sampling)]:
+        monkeypatch.setitem(sys.modules, mod_name, mod)
+
+    app = create_app(
+        runtime_loader=lambda: QwenRuntime(
+            model_path=model_dir,
+            fact_mode="persona_rag",
+            facts_path=copied_bundle,
+        )
+    )
+    with TestClient(app) as client:
+        h1 = client.get("/api/health").json()
+        initial_count = h1["memory_count"]
+        initial_sha = h1["fact_bundle_sha256"]
+        assert initial_count >= 27
+        assert len(loaded_calls) == 1
+
+        doc = json.loads((copied_bundle / "memories.json").read_text(encoding="utf-8"))
+        doc["memories"].append({
+            "id": "live_hot_reload_probe",
+            "category": "values",
+            "epistemic_status": "philosophy",
+            "timeline": "2026 live",
+            "facts": {
+                "zh": "我把热更新探针命名为星盘笔记本实验，用来验证本地端侧记忆库无需重启权重即可实时生效。",
+                "en": "I named my hot-reload probe the Astrolabe Notebook check to verify zero-restart memory updates.",
+            },
+            "guardrails": {
+                "zh": "仅作为热更新验证记忆，不编造额外结论。",
+                "en": "Keep strictly to the hot-reload verification note.",
+            },
+            "linked_guardrail_ids": [],
+            "keywords": {
+                "zh": ["星盘笔记本实验", "热更新探针"],
+                "en": ["astrolabe notebook", "hot-reload probe"],
+            },
+        })
+        (copied_bundle / "memories.json").write_text(
+            json.dumps(doc, indent=2, ensure_ascii=False) + "\n",
+            encoding="utf-8",
+        )
+        seal_persona_v2_manifest(copied_bundle)
+
+        h2 = client.get("/api/health").json()
+        assert h2["memory_count"] == initial_count + 1
+        assert h2["fact_bundle_sha256"] != initial_sha
+        assert len(loaded_calls) == 1
+
+        resp = client.post("/api/chat", json={"message": "聊聊你的星盘笔记本实验是什么？"})
+        assert resp.status_code == 200
+        assert "(live_hot_reload_probe |" in tok.last_messages[0]["content"]
+        assert len(loaded_calls) == 1
+
+        # Unsealed edits must fail closed rather than silently serving tampered JSON.
+        (copied_bundle / "memories.json").write_text('{"tampered": true}\n', encoding="utf-8")
+        with pytest.raises(ValueError, match="checksum mismatch"):
+            app.state.runtime.refresh_persona_engine()
+        assert len(app.state.runtime.persona_engine.memories) == initial_count + 1
+
+
+def test_launcher_scripts_verify_preflight_and_stop_idempotently(tmp_path):
+    import os
+    import subprocess
+
+    repo_root = Path(__file__).resolve().parents[1]
+    shell_bin = shutil.which("zsh") or shutil.which("bash")
+    assert shell_bin is not None
+
+    env = {**os.environ, "EASTON_PYTHON_BIN": sys.executable}
+    preflight = subprocess.run(
+        [shell_bin, str(repo_root / "start-persona.command"), "--verify-only"],
+        cwd=repo_root,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert preflight.returncode == 0, preflight.stderr
+    assert "Verified Persona v2 RAG memory bundle" in preflight.stdout
+
+    stop_copy = tmp_path / "stop-persona.command"
+    shutil.copy2(repo_root / "stop-persona.command", stop_copy)
+
+    # 1. Clean exit 0 when no PID file exists
+    r1 = subprocess.run([shell_bin, str(stop_copy)], cwd=tmp_path, env=env, capture_output=True, text=True, timeout=15)
+    assert r1.returncode == 0
+    assert "No running Easton server PID" in r1.stdout
+
+    # 2. Clean exit 0 + unlink when PID file is stale
+    pid_file = tmp_path / "reports" / "qwen-server.pid"
+    pid_file.parent.mkdir(parents=True, exist_ok=True)
+    pid_file.write_text("not_a_pid\n", encoding="utf-8")
+    r2 = subprocess.run([shell_bin, str(stop_copy)], cwd=tmp_path, env=env, capture_output=True, text=True, timeout=15)
+    assert r2.returncode == 0
+    assert not pid_file.exists()
+
+    # 3. Clean SIGTERM shutdown + PID cleanup for a matching server process
+    dummy = subprocess.Popen(
+        [
+            sys.executable,
+            "-c",
+            "import signal, sys, time; signal.signal(signal.SIGTERM, lambda *a: sys.exit(0)); time.sleep(30)",
+            "-m",
+            "uvicorn",
+            "server:app",
+        ],
+        cwd=tmp_path,
+    )
+    try:
+        pid_file.write_text(f"{dummy.pid}\n", encoding="utf-8")
+        r3 = subprocess.run(
+            [shell_bin, str(stop_copy), "59123"],
+            cwd=tmp_path,
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=15,
+        )
+        assert r3.returncode == 0, r3.stderr
+        assert "Stopped the local Easton server" in r3.stdout
+        assert not pid_file.exists()
+    finally:
+        if dummy.poll() is None:
+            dummy.kill()
+        dummy.wait(timeout=5)

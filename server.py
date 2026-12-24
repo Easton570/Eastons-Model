@@ -118,7 +118,11 @@ def create_app(runtime_loader: Callable | None = None, web_dir: str | Path | Non
 
     @application.get("/api/health")
     async def health():
-        return get_runtime().info
+        runtime = get_runtime()
+        refresh = getattr(runtime, "refresh_persona_engine", None)
+        if callable(refresh):
+            await run_in_threadpool(refresh)
+        return runtime.info
 
     def acquire_runtime():
         runtime = get_runtime()

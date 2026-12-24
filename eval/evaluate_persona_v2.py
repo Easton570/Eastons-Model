@@ -257,12 +257,88 @@ HELD_OUT_ACCEPTANCE_CASES = [
         "must_contain_any": ["Goodhart", "mode collapse", "Writing", "cleared"],
         "must_not_contain": ["Neon", "contact Easton directly"],
     },
+    # 10. Pronoun-Free Creativity Concept Queries & Deep Quantitative Research Recall
+    {
+        "id": "eval_creativity_what_is_jagged_zh",
+        "query": "什么是智能的 jagged frontier？",
+        "expected_mode": "personal_rag",
+        "expected_lang": "zh",
+        "required_memories": {"creativity_philosophy_and_jagged_frontier"},
+        "must_contain_any": ["写作", "设计", "情感", "体验"],
+        "must_not_contain": ["Neon", "向 Easton 本人"],
+    },
+    {
+        "id": "eval_creativity_explain_unplanned_zh",
+        "query": "请解释一下为什么创新不能被计划？",
+        "expected_mode": "personal_rag",
+        "expected_lang": "zh",
+        "required_memories": {"creativity_philosophy_and_jagged_frontier"},
+        "must_contain_any": ["离群值", "损失函数", "压缩"],
+        "must_not_contain": ["向 Easton 本人"],
+    },
+    {
+        "id": "eval_creativity_what_is_jagged_en",
+        "query": "What is the jagged frontier of intelligence in creative domains?",
+        "expected_mode": "personal_rag",
+        "expected_lang": "en",
+        "required_memories": {"creativity_philosophy_and_jagged_frontier"},
+        "must_contain_any": ["writing", "design", "emotion", "experience"],
+        "must_not_contain": ["Neon", "contact Easton directly"],
+    },
+    {
+        "id": "eval_creativity_four_pillars_en",
+        "query": "What are the four pillars for unlocking creativity?",
+        "expected_mode": "personal_rag",
+        "expected_lang": "en",
+        "required_memories": {"creativity_four_pillars_and_new_era"},
+        "must_contain_any": ["slack", "scenius", "creation", "Agent"],
+        "must_not_contain": ["contact Easton directly"],
+    },
+    {
+        "id": "eval_creativity_democratize_en",
+        "query": "How to unlock creativity and imagination for more people?",
+        "expected_mode": "personal_rag",
+        "expected_lang": "en",
+        "required_memories": {"creativity_measurement_and_agency"},
+        "must_contain_any": ["taste", "low-floor", "low floor", "Hassabis"],
+        "must_not_contain": ["contact Easton directly"],
+    },
+    {
+        "id": "eval_platos_blind_spot_quant_zh",
+        "query": "Plato's Blind Spot 里四种静态相似度指标为什么失效？100% 未见答案切分和解嵌入对照结果是多少？",
+        "expected_mode": "personal_rag",
+        "expected_lang": "zh",
+        "required_memories": {"platos_blind_spot_findings"},
+        "must_contain_any": ["15", "0.0%", "82.0%", "91.8%", "39.5%", "64.0%", "语义化石"],
+        "must_not_contain": ["向 Easton 本人"],
+    },
+    {
+        "id": "eval_platos_blind_spot_quant_en",
+        "query": "What are the main quantitative findings and open VLM questions in your Plato's Blind Spot report?",
+        "expected_mode": "personal_rag",
+        "expected_lang": "en",
+        "required_memories": {"current_research_exploration", "platos_blind_spot_findings"},
+        "must_contain_any": ["15/16", "0.0%", "82.0%", "91.8%", "39.5%", "64.0%", "Qwen2-VL", "FastV"],
+        "must_not_contain": ["contact Easton directly"],
+    },
+    {
+        "id": "eval_parabox_quant_zh",
+        "query": "Parabox 论文三个环境一共跑了多少个容器会话？末代同伴违规率压到了多少？",
+        "expected_mode": "personal_rag",
+        "expected_lang": "zh",
+        "required_memories": {"multi_agent_paper_2026"},
+        "must_contain_any": ["7,769", "3,687", "1,458", "2,624", "0/45"],
+        "must_not_contain": ["向 Easton 本人"],
+    },
 ]
 
 
 def run_offline_acceptance(
     bundle_path: Path = DEFAULT_PERSONA_V2_BUNDLE,
     data_dir: Path = DEFAULT_DATA_DIR,
+    *,
+    include_datasets: bool = True,
+    check_held_out_cases: bool = True,
 ) -> dict:
     engine = PersonaMemoryEngine(bundle_path)
     scanned_paths = [
@@ -270,24 +346,26 @@ def run_offline_acceptance(
         bundle_path / "system.en.txt",
         bundle_path / "AUDIT.md",
     ]
-    jsonl_paths = [
-        data_dir / "sft_train.jsonl",
-        data_dir / "sft_dev.jsonl",
-        data_dir / "dpo_train.jsonl",
-        data_dir / "dpo_dev.jsonl",
-    ]
-    if all(p.is_file() for p in jsonl_paths):
-        scanned_paths.extend(jsonl_paths)
-    else:
-        for split in build_datasets():
-            assert_clean_records(split)
+    if include_datasets:
+        jsonl_paths = [
+            data_dir / "sft_train.jsonl",
+            data_dir / "sft_dev.jsonl",
+            data_dir / "dpo_train.jsonl",
+            data_dir / "dpo_dev.jsonl",
+        ]
+        if all(p.is_file() for p in jsonl_paths):
+            scanned_paths.extend(jsonl_paths)
+        else:
+            for split in build_datasets(bundle_path):
+                assert_clean_records(split)
     violations = scan_files(scanned_paths, forbid_persona_split=True)
     if violations:
         raise ValueError(f"Offline privacy/persona scan failed: {violations[:3]}")
 
+    cases = HELD_OUT_ACCEPTANCE_CASES if check_held_out_cases else []
     passed = 0
     failures = []
-    for case in HELD_OUT_ACCEPTANCE_CASES:
+    for case in cases:
         turn = engine.prepare_turn(case["query"])
         ok = (
             turn.mode == case["expected_mode"]
@@ -312,7 +390,8 @@ def run_offline_acceptance(
 
     return {
         "privacy_violations": len(violations),
-        "total_cases": len(HELD_OUT_ACCEPTANCE_CASES),
+        "memory_count": len(engine.memories),
+        "total_cases": len(cases),
         "passed_cases": passed,
         "failed_cases": failures,
         "status": "passed" if not failures and not violations else "failed",
