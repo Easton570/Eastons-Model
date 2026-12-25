@@ -180,13 +180,19 @@ def test_detect_native_bf16_rejects_emulated_tesla_t4_and_accepts_ampere():
 
 
 def test_built_datasets_stay_within_compact_context_budget():
+    from training.build_dataset import _estimate_tokens
+
     sft_tr, sft_dv, dpo_tr, dpo_dv = build_datasets(seed=42)
     for row in sft_tr + sft_dv:
         total_chars = sum(len(m["content"]) for m in row["messages"])
+        est_tokens = sum(_estimate_tokens(m["content"]) for m in row["messages"])
         assert total_chars < 10000, f"Oversized SFT prompt {row['id']}: {total_chars} chars"
+        assert est_tokens < 3000, f"Oversized SFT token estimate {row['id']}: {est_tokens} tokens"
     for row in dpo_tr + dpo_dv:
         prompt_chars = sum(len(m["content"]) for m in row["prompt"])
+        est_prompt_tokens = sum(_estimate_tokens(m["content"]) for m in row["prompt"])
         assert prompt_chars < 9000, f"Oversized DPO prompt {row['id']}: {prompt_chars} chars"
+        assert est_prompt_tokens < 2400, f"Oversized DPO prompt tokens {row['id']}: {est_prompt_tokens} tokens"
 
 
 def test_dpo_formatter_preserves_exact_prompt_prefix():

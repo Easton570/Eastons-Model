@@ -1307,6 +1307,13 @@ def _dpo_blueprints() -> list[dict]:
     ]
 
 
+def _estimate_tokens(text: str) -> int:
+    """Conservative Qwen3 BPE token upper estimate across Chinese and English text."""
+    cjk = sum(1 for ch in text if "\u3400" <= ch <= "\u9fff")
+    other = len(text) - cjk
+    return int(cjk * 0.8 + other * 0.32) + 8
+
+
 def _sample_distractors(
     engine: PersonaMemoryEngine,
     relevant_ids: list[str],
@@ -1316,6 +1323,7 @@ def _sample_distractors(
     *,
     lang: str | None = None,
     char_budget: int | None = None,
+    token_budget: int | None = None,
 ) -> list[str]:
     pool = [
         mid
@@ -1325,25 +1333,30 @@ def _sample_distractors(
     if not pool or k <= 0:
         return []
     candidates = rng.sample(pool, len(pool))
-    if lang is None or char_budget is None:
+    if lang is None or (char_budget is None and token_budget is None):
         return candidates[: min(k, len(candidates))]
     chosen: list[str] = []
-    remaining = char_budget
+    remaining_chars = char_budget
+    remaining_tokens = token_budget
     for mid in candidates:
         item = engine.memories[mid]
-        cost = (
-            len(mid)
-            + len(item["epistemic_status"])
-            + len(item.get("timeline", ""))
-            + len(item["facts"][lang])
-            + len(item["guardrails"][lang])
-            + 32
+        snippet = (
+            f"- ({mid} | {item['epistemic_status']} | {item.get('timeline', '')}) {item['facts'][lang]}\n"
+            f"  [GUARDRAIL] {item['guardrails'][lang]}\n"
         )
-        if cost <= remaining:
-            chosen.append(mid)
-            remaining -= cost
-            if len(chosen) >= k:
-                break
+        char_cost = len(snippet)
+        tok_cost = _estimate_tokens(snippet)
+        if remaining_chars is not None and char_cost > remaining_chars:
+            continue
+        if remaining_tokens is not None and tok_cost > remaining_tokens:
+            continue
+        chosen.append(mid)
+        if remaining_chars is not None:
+            remaining_chars -= char_cost
+        if remaining_tokens is not None:
+            remaining_tokens -= tok_cost
+        if len(chosen) >= k:
+            break
     return chosen
 
 
@@ -1403,6 +1416,7 @@ def build_datasets(
                 if not is_dev:
                     max_extra = max(1, 7 - len(mem_ids))
                     base_chars = len(base_sys) + 2 + len(clean_ctx) + len(question) + len(answer)
+                    base_tokens = _estimate_tokens(f"{base_sys}\n\n{clean_ctx}\n{question}\n{answer}")
                     for dist_round in (1, min(2, max_extra)):
                         distractors = _sample_distractors(
                             engine,
@@ -1412,6 +1426,7 @@ def build_datasets(
                             k=dist_round,
                             lang=lang,
                             char_budget=max(0, 9600 - base_chars),
+                            token_budget=max(0, 2300 - base_tokens),
                         )
                         mixed_ids = list(mem_ids) + distractors
                         rng.shuffle(mixed_ids)
@@ -1458,6 +1473,7 @@ def build_datasets(
             "messages": messages,
         })
         mt_base_chars = sum(len(m["content"]) for m in messages)
+        mt_base_tokens = sum(_estimate_tokens(m["content"]) for m in messages)
         distractors = _sample_distractors(
             engine,
             mem_ids,
@@ -1466,6 +1482,7 @@ def build_datasets(
             k=2,
             lang=lang,
             char_budget=max(0, 9600 - mt_base_chars),
+            token_budget=max(0, 2300 - mt_base_tokens),
         )
         mixed_ids = mem_ids + distractors
         rng.shuffle(mixed_ids)
@@ -1557,6 +1574,7 @@ def build_datasets(
                 })
                 # Distractor-augmented DPO pair for train + dev
                 dpo_base_chars = len(base_sys) + 2 + len(ctx) + len(spec["question"])
+                dpo_base_tokens = _estimate_tokens(f"{base_sys}\n\n{ctx}\n{spec['question']}")
                 for round_k, bucket in ((2, dpo_train), (1, dpo_dev if bp_idx % 2 == 0 else dpo_train)):
                     distractors = _sample_distractors(
                         engine,
@@ -1566,6 +1584,7 @@ def build_datasets(
                         k=round_k,
                         lang=lang,
                         char_budget=max(0, 8600 - dpo_base_chars),
+                        token_budget=max(0, 2000 - dpo_base_tokens),
                     )
                     mixed = list(mem_ids) + distractors
                     rng.shuffle(mixed)

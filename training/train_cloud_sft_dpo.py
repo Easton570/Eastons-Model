@@ -461,6 +461,7 @@ def run_training(args: argparse.Namespace) -> dict:
                     "lr_scheduler_type": "cosine",
                     "warmup_steps": dpo_warmup,
                     "max_length": args.max_seq_length,
+                    "max_prompt_length": max(1024, args.max_seq_length - 512),
                     "bf16": use_bf16,
                     "fp16": not use_bf16,
                     "gradient_checkpointing": True,
@@ -534,7 +535,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--dpo-beta", type=float, default=0.15)
     parser.add_argument("--batch-size", type=int, default=1)
     parser.add_argument("--grad-accum", type=int, default=4)
-    parser.add_argument("--max-seq-length", type=int, default=2560)
+    parser.add_argument("--max-seq-length", type=int, default=3072)
     parser.add_argument("--qlora", action="store_true", help="Force 4-bit NF4 QLoRA (auto-enabled on <20GB GPUs).")
     parser.add_argument("--skip-dpo", action="store_true")
     parser.add_argument("--seed", type=int, default=42)
