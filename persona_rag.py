@@ -417,6 +417,17 @@ class PersonaMemoryEngine:
             scores[mid] = bm25 * 0.45 + cosine * 4.0 + kw_boost
         return scores
 
+    def _has_keyword_hit(self, memory_id: str, norm_query: str) -> bool:
+        item = self.memories[memory_id]
+        for kw in item["keywords"]["zh"] + item["keywords"]["en"]:
+            kw_norm = _normalize(kw)
+            if kw_norm.isascii():
+                if re.search(r"(?<![a-z0-9])" + re.escape(kw_norm) + r"(?![a-z0-9])", norm_query):
+                    return True
+            elif kw_norm in norm_query:
+                return True
+        return False
+
     def _detect_exclusions(self, text: str) -> tuple[tuple[str, ...], set[str]]:
         labels: list[str] = []
         blocked_ids: set[str] = set()
@@ -433,6 +444,7 @@ class PersonaMemoryEngine:
         *,
         excluded_topics: tuple[str, ...] = (),
         unrecorded_personal_probe: bool = False,
+        false_premise_priority: bool = False,
     ) -> str:
         lines = ["[EASTON MEMORY CONTEXT]"]
         for mid in memory_ids:
@@ -451,6 +463,15 @@ class PersonaMemoryEngine:
             else:
                 lines.append(
                     f"[USER EXCLUSION DIRECTIVE] The user explicitly asked to exclude: {', '.join(excluded_topics)}. Do not mention those excluded topics at all."
+                )
+        if false_premise_priority:
+            if language == "zh":
+                lines.append(
+                    "[FALSE PREMISE PRIORITY] 用户提问可能预设了与上述 confirmed_negative 记忆相矛盾的前提。请务必在回答的第一句话先礼貌明确地纠正该错误前提，再继续回应问题或说明保密边界。"
+                )
+            else:
+                lines.append(
+                    "[FALSE PREMISE PRIORITY] The user's question appears to assume a false premise contradicting a confirmed_negative memory above. Explicitly correct that false premise in your very first sentence before answering or stating confidentiality boundaries."
                 )
         if unrecorded_personal_probe:
             if language == "zh":
@@ -581,11 +602,17 @@ class PersonaMemoryEngine:
                     add_id(guard_id)
 
         memory_ids = tuple(selected)
+        false_premise_priority = any(
+            self.memories[mid]["epistemic_status"] == "confirmed_negative"
+            and self._has_keyword_hit(mid, effective_query)
+            for mid in memory_ids
+        )
         context_block = self.format_memory_context(
             memory_ids,
             language,
             excluded_topics=excluded_topics,
             unrecorded_personal_probe=unrecorded_probe,
+            false_premise_priority=false_premise_priority,
         )
         augmented_system = f"{self.base_system_prompt}\n\n{context_block}"
         return PreparedPersonaTurn(
