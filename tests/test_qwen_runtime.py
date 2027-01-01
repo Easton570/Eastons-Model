@@ -117,9 +117,10 @@ def test_mlx_stream_uses_template_tokens_and_retains_only_trimmed_history(person
     runtime.model, runtime.tokenizer = object(), Tokenizer()
     runtime.system_prompt = persona
     runtime.context_length = prompt_size(persona, [("recent", "yes")], "Hi") + 256
-    calls, cleanup = [], []
+    calls, cleanup, processor_calls = [], [], []
     runtime.mx = SimpleNamespace(clear_cache=lambda: cleanup.append(True))
     runtime.make_sampler = lambda **kwargs: kwargs
+    runtime.make_logits_processors = lambda **kwargs: (processor_calls.append(kwargs) or ["rep-proc"])
 
     def generate(model, tokenizer, **kwargs):
         calls.append(kwargs)
@@ -136,6 +137,8 @@ def test_mlx_stream_uses_template_tokens_and_retains_only_trimmed_history(person
     assert events[-1]["reply"] == "Hello!"
     assert events[-1]["history"] == [{"user": "recent", "assistant": "yes"}, {"user": "Hi", "assistant": "Hello!"}]
     assert calls[0]["sampler"]["temp"] == 0
+    assert calls[0]["logits_processors"] == ["rep-proc"]
+    assert processor_calls == [{"repetition_penalty": 1.05, "repetition_context_size": 32}]
     assert calls[0]["prompt"] == prepared.tokens
     assert cleanup == [True]
 

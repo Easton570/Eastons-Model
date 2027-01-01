@@ -97,6 +97,23 @@ def test_hybrid_retrieval_multiturn_followup_and_topic_exclusion():
         assert gen.system_prompt == engine.base_system_prompt
         assert "[/EASTON MEMORY CONTEXT]" not in gen.system_prompt
 
+    # False-premise priority triggers only when a confirmed_negative keyword matches
+    us_trap = engine.prepare_turn(
+        "During your time working in the United States at that dollar VC fund, what startups did you track?"
+    )
+    assert "[FALSE PREMISE PRIORITY]" in us_trap.system_prompt
+    career_normal = engine.prepare_turn("请梳理一下你过去几段实习和工作经历。")
+    assert "[FALSE PREMISE PRIORITY]" not in career_normal.system_prompt
+
+    # Broadening creativity stays focused on democratization without career-plan hijack
+    democ = engine.prepare_turn("How to unlock creativity and imagination for more people?")
+    assert democ.memory_ids == ("creativity_measurement_and_agency",)
+
+    # PushT guardrail stays free of pink-elephant distractors
+    pusht_guard = engine.memories["pusht_imitation_learning"]["guardrails"]
+    assert "500,000" not in pusht_guard["zh"] and "图文" not in pusht_guard["zh"]
+    assert "500,000" not in pusht_guard["en"] and "image-text" not in pusht_guard["en"]
+
 
 def test_dataset_builder_is_deterministic_and_clean():
     sft_tr_1, sft_dv_1, dpo_tr_1, dpo_dv_1 = build_datasets(seed=7)

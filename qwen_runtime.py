@@ -309,7 +309,7 @@ class QwenRuntime:
 
         import mlx.core as mx
         from mlx_lm import load, stream_generate
-        from mlx_lm.sample_utils import make_sampler
+        import mlx_lm.sample_utils as sample_utils
 
         if not mx.metal.is_available():
             raise RuntimeError("The Easton runtime requires Apple Silicon with Metal available.")
@@ -325,7 +325,8 @@ class QwenRuntime:
         self.model, self.tokenizer = load(str(path), **load_options)
         add_generation_eos(self.tokenizer, path)
         self.stream_generate = stream_generate
-        self.make_sampler = make_sampler
+        self.make_sampler = sample_utils.make_sampler
+        self.make_logits_processors = getattr(sample_utils, "make_logits_processors", None)
         self.context_length = context_length
         fact_bundle = "persona-v2" if self.persona_engine else None
         defaults = (
@@ -442,15 +443,23 @@ class QwenRuntime:
         if payload.do_sample and temp_cap is not None:
             temp = min(temp, temp_cap)
         sampler = self.make_sampler(temp=temp, top_p=0.8, top_k=payload.top_k)
+        generate_kwargs = {
+            "prompt": prepared.tokens,
+            "max_tokens": payload.max_new_tokens,
+            "sampler": sampler,
+            "prefill_step_size": 256,
+        }
+        make_processors = getattr(self, "make_logits_processors", None)
+        if callable(make_processors):
+            processors = make_processors(repetition_penalty=1.05, repetition_context_size=32)
+            if processors:
+                generate_kwargs["logits_processors"] = processors
         pieces = []
         last = None
         generation = self.stream_generate(
             self.model,
             self.tokenizer,
-            prompt=prepared.tokens,
-            max_tokens=payload.max_new_tokens,
-            sampler=sampler,
-            prefill_step_size=256,
+            **generate_kwargs,
         )
         try:
             for result in generation:
