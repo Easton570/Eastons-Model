@@ -454,6 +454,9 @@ class QwenRuntime:
             processors = make_processors(repetition_penalty=1.05, repetition_context_size=32)
             if processors:
                 generate_kwargs["logits_processors"] = processors
+        from persona_rag import StreamingProseSanitizer
+
+        sanitizer = StreamingProseSanitizer()
         pieces = []
         last = None
         generation = self.stream_generate(
@@ -467,10 +470,16 @@ class QwenRuntime:
                     return
                 last = result
                 if result.text:
-                    pieces.append(result.text)
-                    yield {"type": "delta", "text": result.text}
+                    cleaned = sanitizer.feed(result.text)
+                    if cleaned:
+                        pieces.append(cleaned)
+                        yield {"type": "delta", "text": cleaned}
             if stop.is_set():
                 return
+            tail = sanitizer.flush()
+            if tail:
+                pieces.append(tail)
+                yield {"type": "delta", "text": tail}
             answer = "".join(pieces)
             history = prepared.history + [(prepared.message, answer)]
             yield {

@@ -143,6 +143,37 @@ def test_mlx_stream_uses_template_tokens_and_retains_only_trimmed_history(person
     assert cleanup == [True]
 
 
+def test_mlx_stream_strips_markdown_emphasis_while_preserving_code(persona):
+    runtime = object.__new__(QwenRuntime)
+    runtime.model, runtime.tokenizer = object(), Tokenizer()
+    runtime.system_prompt = persona
+    runtime.context_length = prompt_size(persona, [], "Hi") + 256
+    runtime.mx = SimpleNamespace(clear_cache=lambda: None)
+    runtime.make_sampler = lambda **kwargs: kwargs
+
+    chunks = [
+        "我坚持", "**", "权责一致", "**", "，也写了 ", "*", "Plato's Blind Spot", "*", "。\n",
+        "```python\n", "def f(*args, **kwargs):\n", "    return 2 * 3\n", "```",
+    ]
+
+    def generate(model, tokenizer, **kwargs):
+        for idx, text in enumerate(chunks, 1):
+            yield SimpleNamespace(text=text, generation_tokens=idx, generation_tps=20.0, peak_memory=2.5)
+
+    runtime.stream_generate = generate
+    payload = SimpleNamespace(
+        message="Hi", history=[], temperature=0.4, top_k=20, max_new_tokens=256, do_sample=False,
+    )
+    prepared = runtime.prepare(payload)
+    events = list(runtime.stream(prepared, payload, Event()))
+    deltas = "".join(e["text"] for e in events if e["type"] == "delta")
+    final_reply = events[-1]["reply"]
+    assert deltas == final_reply
+    expected = "我坚持权责一致，也写了 Plato's Blind Spot。\n```python\ndef f(*args, **kwargs):\n    return 2 * 3\n```"
+    assert final_reply == expected
+    assert events[-1]["history"][-1]["assistant"] == expected
+
+
 def test_cancelled_generation_closes_generator_and_releases_mlx_cache():
     runtime = object.__new__(QwenRuntime)
     runtime.model, runtime.tokenizer = object(), object()

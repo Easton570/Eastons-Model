@@ -625,6 +625,192 @@ class PersonaMemoryEngine:
         )
 
 
+def _should_keep_prose_stars(stars: str, prev_ch: str, next_ch: str) -> bool:
+    """Keep arithmetic, exponentiation, and LaTeX superscripts; strip Markdown emphasis."""
+    if prev_ch in {"^", "\\"}:
+        return True
+    if len(stars) == 1:
+        if prev_ch == " " and next_ch == " ":
+            return True
+        if prev_ch.isascii() and prev_ch.isalnum() and next_ch.isascii() and next_ch.isalnum():
+            return True
+        return False
+    if len(stars) == 2:
+        if prev_ch == " " and next_ch == " ":
+            return True
+        if prev_ch.isascii() and prev_ch.isdigit() and next_ch.isascii() and next_ch.isdigit():
+            return True
+        return False
+    return False
+
+
+class StreamingProseSanitizer:
+    """Incrementally strip Markdown bold/italic `*` markers while preserving code & math."""
+
+    def __init__(self) -> None:
+        self._in_code_block = False
+        self._in_inline_code = False
+        self._at_line_start = True
+        self._line_prefix = ""
+        self._bt_buf = ""
+        self._star_buf = ""
+        self._last_char = "\n"
+
+    def _emit_plain_char(self, ch: str, out: list[str]) -> None:
+        if ch == "`":
+            if self._star_buf:
+                if _should_keep_prose_stars(self._star_buf, self._last_char, "`"):
+                    out.append(self._star_buf)
+                self._star_buf = ""
+            out.append("`")
+            self._in_inline_code = True
+            self._last_char = "`"
+            return
+
+        if ch == "*":
+            self._star_buf += "*"
+            return
+
+        if self._star_buf:
+            if _should_keep_prose_stars(self._star_buf, self._last_char, ch):
+                out.append(self._star_buf)
+            self._star_buf = ""
+
+        out.append(ch)
+        self._last_char = ch
+        if ch == "\n":
+            self._at_line_start = True
+
+    def feed(self, chunk: str) -> str:
+        if not chunk:
+            return ""
+        out: list[str] = []
+
+        for ch in chunk:
+            # 1. Handle buffered start-of-line prefix (fences or '* ' bullet lists)
+            if self._at_line_start:
+                if not self._bt_buf and not self._star_buf and ch in {" ", "\t"} and len(self._line_prefix) < 16:
+                    self._line_prefix += ch
+                    continue
+
+                if not self._star_buf and ch == "`" and len(self._bt_buf) < 3:
+                    self._bt_buf += "`"
+                    if len(self._bt_buf) == 3:
+                        self._in_code_block = not self._in_code_block
+                        if self._in_code_block:
+                            self._in_inline_code = False
+                        out.append(self._line_prefix + "```")
+                        self._line_prefix = ""
+                        self._bt_buf = ""
+                        self._at_line_start = False
+                        self._last_char = "`"
+                    continue
+
+                if self._bt_buf:
+                    prefix, bt = self._line_prefix, self._bt_buf
+                    self._line_prefix = ""
+                    self._bt_buf = ""
+                    self._at_line_start = False
+                    if prefix:
+                        out.append(prefix)
+                        self._last_char = prefix[-1]
+                    if self._in_code_block:
+                        out.append(bt)
+                        self._last_char = "`"
+                        out.append(ch)
+                        self._last_char = ch
+                        if ch == "\n":
+                            self._at_line_start = True
+                        continue
+                    if len(bt) == 1:
+                        out.append("`")
+                        self._in_inline_code = True
+                        self._last_char = "`"
+                    else:
+                        out.append(bt)
+                        self._last_char = "`"
+                    # Fall through to process current char in active mode
+                elif not self._in_code_block and not self._in_inline_code and ch == "*":
+                    self._star_buf += "*"
+                    continue
+                elif self._star_buf:
+                    prefix, stars = self._line_prefix, self._star_buf
+                    self._line_prefix = ""
+                    self._star_buf = ""
+                    self._at_line_start = False
+                    if stars == "*" and ch == " ":
+                        out.append(prefix + "- ")
+                        self._last_char = " "
+                        continue
+                    if prefix:
+                        out.append(prefix)
+                        self._last_char = prefix[-1]
+                    # Drop horizontal rules made of '***' or leading '**'/'***' emphasis
+                    if stars == "***" and ch == "\n":
+                        out.append("\n")
+                        self._last_char = "\n"
+                        self._at_line_start = True
+                        continue
+                    self._star_buf = stars
+                    # Fall through to resolve stars against `ch`
+                else:
+                    prefix = self._line_prefix
+                    self._line_prefix = ""
+                    if ch == "\n":
+                        if prefix:
+                            out.append(prefix)
+                        out.append("\n")
+                        self._last_char = "\n"
+                        self._at_line_start = True
+                        continue
+                    self._at_line_start = False
+                    if prefix:
+                        out.append(prefix)
+                        self._last_char = prefix[-1]
+
+            # 2. Inside fenced code block: emit verbatim
+            if self._in_code_block:
+                out.append(ch)
+                self._last_char = ch
+                if ch == "\n":
+                    self._at_line_start = True
+                continue
+
+            # 3. Inside inline code span: emit verbatim until closing backtick
+            if self._in_inline_code:
+                out.append(ch)
+                self._last_char = ch
+                if ch == "`":
+                    self._in_inline_code = False
+                elif ch == "\n":
+                    self._in_inline_code = False
+                    self._at_line_start = True
+                continue
+
+            # 4. Normal prose
+            self._emit_plain_char(ch, out)
+
+        return "".join(out)
+
+    def flush(self) -> str:
+        out: list[str] = []
+        if self._line_prefix:
+            out.append(self._line_prefix)
+            self._line_prefix = ""
+        if self._bt_buf:
+            out.append(self._bt_buf)
+            self._bt_buf = ""
+        # Drop any dangling emphasis asterisks at EOF
+        self._star_buf = ""
+        return "".join(out)
+
+
+def strip_markdown_emphasis(text: str) -> str:
+    """Remove Markdown bold/italic `*` markers from prose while preserving code & math."""
+    sanitizer = StreamingProseSanitizer()
+    return sanitizer.feed(text) + sanitizer.flush()
+
+
 def _main() -> None:
     import argparse
 
