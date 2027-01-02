@@ -54,9 +54,469 @@ async function readChatStream(response, onDelta) {
   }
 }
 
-// The protocol reader can be tested in Node without a browser or model weights.
+const _SAFE_LINK_PROTOCOL = /^(?:https?:\/\/|#)/i;
+
+function _looksLikeInlineMath(expr) {
+  const trimmed = expr.trim();
+  if (!trimmed || trimmed.length > 240) return false;
+  if (/^\d[\d,.\s%kKmMbB]*$/.test(trimmed)) return false;
+  if (/[\\^_=±×→←↔≤≥≠≈∞∑∏∫]/.test(trimmed)) return true;
+  return /^[A-Za-z](?:_[A-Za-z0-9{}]+|\^[A-Za-z0-9{}]+)?$/.test(trimmed);
+}
+
+function _isAsciiAlnum(ch) {
+  return Boolean(ch && /[A-Za-z0-9]/.test(ch));
+}
+
+function parseInlineTokens(text, options = {}) {
+  const streaming = options.streaming === true;
+  const tokens = [];
+  if (!text) return tokens;
+
+  let i = 0;
+  let plain = "";
+  const flushPlain = () => {
+    if (plain) {
+      tokens.push({ type: "text", text: plain });
+      plain = "";
+    }
+  };
+
+  while (i < text.length) {
+    const ch = text[i];
+
+    // 1. Inline code span: `...` (preserves literal '*' and '$' inside code)
+    if (ch === "`") {
+      const end = text.indexOf("`", i + 1);
+      if (end !== -1 && end > i + 1) {
+        flushPlain();
+        tokens.push({ type: "code", text: text.slice(i + 1, end) });
+        i = end + 1;
+        continue;
+      }
+      if (streaming && i === text.length - 1) {
+        break;
+      }
+    }
+
+    // 2. Inline math: $...$ (avoids matching currency prices like $30 or $225k)
+    if (ch === "$" && text[i + 1] !== "$") {
+      const end = text.indexOf("$", i + 1);
+      if (end !== -1 && end > i + 1) {
+        const expr = text.slice(i + 1, end);
+        if (_looksLikeInlineMath(expr)) {
+          flushPlain();
+          tokens.push({ type: "math", text: expr.trim() });
+          i = end + 1;
+          continue;
+        }
+      }
+    }
+
+    // 3. Safe Markdown link: [label](https://... or #...)
+    if (ch === "[") {
+      const closeBracket = text.indexOf("]", i + 1);
+      if (closeBracket > i + 1 && text[closeBracket + 1] === "(") {
+        const closeParen = text.indexOf(")", closeBracket + 2);
+        if (closeParen > closeBracket + 2) {
+          const label = text.slice(i + 1, closeBracket);
+          const href = text.slice(closeBracket + 2, closeParen).trim();
+          if (_SAFE_LINK_PROTOCOL.test(href) && !/\s/.test(href)) {
+            flushPlain();
+            tokens.push({ type: "link", text: label, href });
+            i = closeParen + 1;
+            continue;
+          }
+        }
+      }
+    }
+
+    // 4. Emphasis markers: ***, **, *
+    if (ch === "*") {
+      // 4a. Bold + Italic: ***...***
+      if (text.startsWith("***", i)) {
+        const nextCh = text[i + 3];
+        if (nextCh && !/\s/.test(nextCh) && nextCh !== "*") {
+          const end = text.indexOf("***", i + 3);
+          if (end !== -1 && end > i + 3 && !/\s/.test(text[end - 1])) {
+            flushPlain();
+            tokens.push({
+              type: "strong_em",
+              children: parseInlineTokens(text.slice(i + 3, end), options),
+            });
+            i = end + 3;
+            continue;
+          }
+          // Unclosed trailing *** (streaming or max_new_tokens truncation)
+          const tail = text.slice(i + 3).replace(/\*+$/, "");
+          if (tail.trim()) {
+            flushPlain();
+            tokens.push({
+              type: "strong_em",
+              children: parseInlineTokens(tail, options),
+            });
+            i = text.length;
+            continue;
+          }
+        }
+        if (i + 3 === text.length) {
+          break;
+        }
+      }
+
+      // 4b. Bold: **...**
+      if (text.startsWith("**", i)) {
+        const nextCh = text[i + 2];
+        if (nextCh && !/\s/.test(nextCh) && nextCh !== "*") {
+          let searchFrom = i + 2;
+          let matchedEnd = -1;
+          while (searchFrom < text.length) {
+            const candidate = text.indexOf("**", searchFrom);
+            if (candidate === -1) break;
+            if (candidate > i + 2 && !/\s/.test(text[candidate - 1])) {
+              matchedEnd = candidate;
+              break;
+            }
+            searchFrom = candidate + 2;
+          }
+          if (matchedEnd !== -1) {
+            flushPlain();
+            tokens.push({
+              type: "strong",
+              children: parseInlineTokens(text.slice(i + 2, matchedEnd), options),
+            });
+            i = matchedEnd + 2;
+            continue;
+          }
+          // Unclosed trailing ** (streaming or truncated output)
+          const tail = text.slice(i + 2).replace(/\*+$/, "");
+          if (tail.trim()) {
+            flushPlain();
+            tokens.push({
+              type: "strong",
+              children: parseInlineTokens(tail, options),
+            });
+            i = text.length;
+            continue;
+          }
+        }
+        if (i + 2 === text.length) {
+          break;
+        }
+      }
+
+      // 4c. Italic: *...* (never consumes arithmetic like "2 * 3" or "2*x + 3*y")
+      const prevCh = i > 0 ? text[i - 1] : "";
+      const nextCh = text[i + 1];
+      if (nextCh && !/\s/.test(nextCh) && nextCh !== "*" && !(_isAsciiAlnum(prevCh) && _isAsciiAlnum(nextCh))) {
+        let searchFrom = i + 1;
+        let matchedEnd = -1;
+        while (searchFrom < text.length) {
+          const candidate = text.indexOf("*", searchFrom);
+          if (candidate === -1) break;
+          const afterClose = text[candidate + 1] || "";
+          if (
+            candidate > i + 1
+            && !/\s/.test(text[candidate - 1])
+            && text[candidate - 1] !== "*"
+            && afterClose !== "*"
+            && !(_isAsciiAlnum(text[candidate - 1]) && _isAsciiAlnum(afterClose))
+          ) {
+            matchedEnd = candidate;
+            break;
+          }
+          searchFrom = candidate + 1;
+        }
+        if (matchedEnd !== -1) {
+          flushPlain();
+          tokens.push({
+            type: "em",
+            children: parseInlineTokens(text.slice(i + 1, matchedEnd), options),
+          });
+          i = matchedEnd + 1;
+          continue;
+        }
+      }
+      if (streaming && i === text.length - 1) {
+        break;
+      }
+    }
+
+    plain += ch;
+    i += 1;
+  }
+
+  flushPlain();
+  return tokens;
+}
+
+function parseMarkdownBlocks(text, options = {}) {
+  const normalized = String(text || "").replace(/\r\n?/g, "\n");
+  const lines = normalized.split("\n");
+  const blocks = [];
+  let i = 0;
+
+  const isBlockBoundary = (line) => (
+    !line.trim()
+    || /^\s*```/.test(line)
+    || /^\s*\$\$/.test(line)
+    || /^\s*#{1,4}\s+/.test(line)
+    || /^\s*>\s?/.test(line)
+    || /^\s*[-*•]\s+/.test(line)
+    || /^\s*\d+[.)]\s+/.test(line)
+    || /^\s*(?:---+|\*\*\*+|___+)\s*$/.test(line)
+  );
+
+  while (i < lines.length) {
+    const line = lines[i];
+    if (!line.trim()) {
+      i += 1;
+      continue;
+    }
+
+    // 1. Fenced code block
+    const fenceMatch = line.match(/^\s*```([A-Za-z0-9_+-]*)\s*$/);
+    if (fenceMatch) {
+      const lang = fenceMatch[1] || "";
+      const codeLines = [];
+      i += 1;
+      while (i < lines.length && !/^\s*```\s*$/.test(lines[i])) {
+        codeLines.push(lines[i]);
+        i += 1;
+      }
+      if (i < lines.length && /^\s*```\s*$/.test(lines[i])) i += 1;
+      blocks.push({ type: "code_block", lang, text: codeLines.join("\n") });
+      continue;
+    }
+
+    // 2. Display math block ($$ ... $$)
+    if (/^\s*\$\$/.test(line)) {
+      const singleLine = line.match(/^\s*\$\$(.+)\$\$\s*$/);
+      if (singleLine) {
+        blocks.push({ type: "math_block", text: singleLine[1].trim() });
+        i += 1;
+        continue;
+      }
+      const mathLines = [];
+      const firstTail = line.replace(/^\s*\$\$/, "").trim();
+      if (firstTail) mathLines.push(firstTail);
+      i += 1;
+      while (i < lines.length && !/\$\$\s*$/.test(lines[i])) {
+        mathLines.push(lines[i]);
+        i += 1;
+      }
+      if (i < lines.length) {
+        const lastHead = lines[i].replace(/\$\$\s*$/, "").trim();
+        if (lastHead) mathLines.push(lastHead);
+        i += 1;
+      }
+      blocks.push({ type: "math_block", text: mathLines.join("\n").trim() });
+      continue;
+    }
+
+    // 3. Horizontal rule
+    if (/^\s*(?:---+|\*\*\*+|___+)\s*$/.test(line)) {
+      blocks.push({ type: "hr" });
+      i += 1;
+      continue;
+    }
+
+    // 4. Heading
+    const headingMatch = line.match(/^\s*(#{1,4})\s+(.+)$/);
+    if (headingMatch) {
+      blocks.push({
+        type: "heading",
+        level: headingMatch[1].length,
+        tokens: parseInlineTokens(headingMatch[2].trim(), options),
+      });
+      i += 1;
+      continue;
+    }
+
+    // 5. Blockquote
+    if (/^\s*>\s?/.test(line)) {
+      const quoteLines = [];
+      while (i < lines.length && /^\s*>\s?/.test(lines[i])) {
+        quoteLines.push(parseInlineTokens(lines[i].replace(/^\s*>\s?/, ""), options));
+        i += 1;
+      }
+      blocks.push({ type: "blockquote", lines: quoteLines });
+      continue;
+    }
+
+    // 6. Unordered list (- item, * item, or • item)
+    if (/^\s*[-*•]\s+/.test(line)) {
+      const items = [];
+      while (i < lines.length) {
+        const itemMatch = lines[i].match(/^\s*[-*•]\s+(.+)$/);
+        if (!itemMatch) break;
+        items.push(parseInlineTokens(itemMatch[1], options));
+        i += 1;
+      }
+      blocks.push({ type: "ul", items });
+      continue;
+    }
+
+    // 7. Ordered list (1. item or 1) item)
+    const olStart = line.match(/^\s*(\d+)[.)]\s+(.+)$/);
+    if (olStart) {
+      const start = Number.parseInt(olStart[1], 10);
+      const items = [];
+      while (i < lines.length) {
+        const itemMatch = lines[i].match(/^\s*\d+[.)]\s+(.+)$/);
+        if (!itemMatch) break;
+        items.push(parseInlineTokens(itemMatch[1], options));
+        i += 1;
+      }
+      blocks.push({ type: "ol", start: Number.isFinite(start) ? start : 1, items });
+      continue;
+    }
+
+    // 8. Paragraph
+    const paraLines = [];
+    while (i < lines.length && !isBlockBoundary(lines[i])) {
+      paraLines.push(parseInlineTokens(lines[i], options));
+      i += 1;
+    }
+    if (paraLines.length) {
+      blocks.push({ type: "paragraph", lines: paraLines });
+    } else {
+      i += 1;
+    }
+  }
+
+  return blocks;
+}
+
+function _makeTextNode(doc, text) {
+  if (typeof doc.createTextNode === "function") return doc.createTextNode(text);
+  const span = doc.createElement("span");
+  span.textContent = text;
+  return span;
+}
+
+function _appendInlineNodes(doc, parent, tokens, katexObj) {
+  tokens.forEach((tok) => {
+    if (tok.type === "text") {
+      parent.appendChild(_makeTextNode(doc, tok.text));
+    } else if (tok.type === "code") {
+      const code = doc.createElement("code");
+      code.textContent = tok.text;
+      parent.appendChild(code);
+    } else if (tok.type === "math") {
+      const span = doc.createElement("span");
+      span.className = "math-inline";
+      if (katexObj && typeof katexObj.render === "function") {
+        try {
+          katexObj.render(tok.text, span, { displayMode: false, throwOnError: false });
+        } catch {
+          span.textContent = tok.text;
+        }
+      } else {
+        span.textContent = tok.text;
+      }
+      parent.appendChild(span);
+    } else if (tok.type === "strong_em") {
+      const strong = doc.createElement("strong");
+      const em = doc.createElement("em");
+      _appendInlineNodes(doc, em, tok.children || [], katexObj);
+      strong.appendChild(em);
+      parent.appendChild(strong);
+    } else if (tok.type === "strong") {
+      const strong = doc.createElement("strong");
+      _appendInlineNodes(doc, strong, tok.children || [], katexObj);
+      parent.appendChild(strong);
+    } else if (tok.type === "em") {
+      const em = doc.createElement("em");
+      _appendInlineNodes(doc, em, tok.children || [], katexObj);
+      parent.appendChild(em);
+    } else if (tok.type === "link") {
+      const anchor = doc.createElement("a");
+      anchor.textContent = tok.text;
+      anchor.href = tok.href;
+      if (/^https?:\/\//i.test(tok.href)) {
+        anchor.target = "_blank";
+        anchor.rel = "noopener noreferrer";
+      }
+      parent.appendChild(anchor);
+    }
+  });
+}
+
+function renderAssistantMarkdown(container, text, options = {}) {
+  const doc = options.doc || (typeof document !== "undefined" ? document : null);
+  if (!doc || !container) return;
+  const katexObj = options.katex || (typeof window !== "undefined" ? window.katex : null);
+  const blocks = parseMarkdownBlocks(text, { streaming: options.streaming === true });
+
+  container.classList.add("is-markdown");
+  container.replaceChildren();
+
+  blocks.forEach((block) => {
+    if (block.type === "paragraph") {
+      const p = doc.createElement("p");
+      block.lines.forEach((lineTokens, idx) => {
+        if (idx > 0) p.appendChild(doc.createElement("br"));
+        _appendInlineNodes(doc, p, lineTokens, katexObj);
+      });
+      container.appendChild(p);
+    } else if (block.type === "heading") {
+      const heading = doc.createElement("p");
+      heading.className = "chat-heading";
+      _appendInlineNodes(doc, heading, block.tokens, katexObj);
+      container.appendChild(heading);
+    } else if (block.type === "ul" || block.type === "ol") {
+      const list = doc.createElement(block.type);
+      if (block.type === "ol" && block.start > 1) {
+        list.setAttribute("start", String(block.start));
+      }
+      block.items.forEach((itemTokens) => {
+        const li = doc.createElement("li");
+        _appendInlineNodes(doc, li, itemTokens, katexObj);
+        list.appendChild(li);
+      });
+      container.appendChild(list);
+    } else if (block.type === "blockquote") {
+      const quote = doc.createElement("blockquote");
+      block.lines.forEach((lineTokens, idx) => {
+        if (idx > 0) quote.appendChild(doc.createElement("br"));
+        _appendInlineNodes(doc, quote, lineTokens, katexObj);
+      });
+      container.appendChild(quote);
+    } else if (block.type === "code_block") {
+      const pre = doc.createElement("pre");
+      const code = doc.createElement("code");
+      code.textContent = block.text;
+      pre.appendChild(code);
+      container.appendChild(pre);
+    } else if (block.type === "math_block") {
+      const div = doc.createElement("div");
+      div.className = "math-block";
+      if (katexObj && typeof katexObj.render === "function") {
+        try {
+          katexObj.render(block.text, div, { displayMode: true, throwOnError: false });
+        } catch {
+          div.textContent = block.text;
+        }
+      } else {
+        div.textContent = block.text;
+      }
+      container.appendChild(div);
+    } else if (block.type === "hr") {
+      container.appendChild(doc.createElement("hr"));
+    }
+  });
+}
+
+// The protocol reader and chat Markdown renderer can be tested in Node without a browser or model weights.
 if (typeof module !== "undefined" && module.exports) {
-  module.exports = { readChatStream, validateChatResult };
+  module.exports = {
+    readChatStream,
+    validateChatResult,
+    parseInlineTokens,
+    parseMarkdownBlocks,
+    renderAssistantMarkdown,
+  };
 }
 
 if (typeof document !== "undefined") (() => {
@@ -394,7 +854,7 @@ if (typeof document !== "undefined") (() => {
           const body = pendingNode.querySelector(".message-body");
           body.removeAttribute("role");
           body.removeAttribute("aria-label");
-          body.textContent = partialReply;
+          renderAssistantMarkdown(body, partialReply, { streaming: true });
           scrollToLatest();
         });
       } else {
@@ -410,8 +870,9 @@ if (typeof document !== "undefined") (() => {
       body.removeAttribute("aria-label");
       body.replaceChildren();
       if (result.reply.trim()) {
-        body.textContent = result.reply;
+        renderAssistantMarkdown(body, result.reply, { streaming: false });
       } else {
+        body.classList.remove("is-markdown");
         body.classList.add("is-empty");
         body.textContent = "The model ended this turn without a visible reply.";
       }
