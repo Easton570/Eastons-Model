@@ -212,6 +212,40 @@ def test_built_datasets_stay_within_compact_context_budget():
         assert est_prompt_tokens < 2400, f"Oversized DPO prompt tokens {row['id']}: {est_prompt_tokens} tokens"
 
 
+def test_streaming_prose_sanitizer_and_plain_prose_datasets():
+    from persona_rag import StreamingProseSanitizer, strip_markdown_emphasis
+
+    sample = (
+        "我坚持**“权责一致”**，并合著了 ***Sacrifice without Negotiation*** 与 *Plato's Blind Spot*。\n"
+        "* 第一项：保留 **`Exact`**、2 * 3 = 6、2*x + 3*y、2**8 = 256 与 $R^*$\n"
+        "```python\n"
+        "def demo(*args, **kwargs):\n"
+        "    return 2 * 3\n"
+        "```\n"
+        "尾部未闭合 **截断"
+    )
+    full = strip_markdown_emphasis(sample)
+    streamer = StreamingProseSanitizer()
+    streamed = "".join(streamer.feed(ch) for ch in sample) + streamer.flush()
+    assert full == streamed
+    assert "**" not in full.splitlines()[0]
+    assert "**" not in full.splitlines()[-1]
+    assert "***" not in full
+    assert "我坚持“权责一致”，并合著了 Sacrifice without Negotiation 与 Plato's Blind Spot。" in full
+    assert "- 第一项：保留 `Exact`、2 * 3 = 6、2*x + 3*y、2**8 = 256 与 $R^*$" in full
+    assert "def demo(*args, **kwargs):" in full
+    assert full.endswith("尾部未闭合 截断")
+
+    sft_tr, sft_dv, dpo_tr, dpo_dv = build_datasets(seed=42)
+    for row in sft_tr + sft_dv:
+        for msg in row["messages"]:
+            if msg["role"] == "assistant":
+                assert "*" not in msg["content"], f"Unexpected '*' in SFT {row['id']}: {msg['content'][:120]}"
+    for row in dpo_tr + dpo_dv:
+        for msg in row["chosen"]:
+            assert "*" not in msg["content"], f"Unexpected '*' in DPO chosen {row['id']}: {msg['content'][:120]}"
+
+
 def test_dpo_formatter_preserves_exact_prompt_prefix():
     tok = MockChatTokenizer()
     rows = [{

@@ -28,7 +28,7 @@ import json
 from pathlib import Path
 import random
 
-from persona_rag import DEFAULT_PERSONA_V2_BUNDLE, PersonaMemoryEngine
+from persona_rag import DEFAULT_PERSONA_V2_BUNDLE, PersonaMemoryEngine, strip_markdown_emphasis
 from training.privacy_guard import assert_clean_records
 
 
@@ -1612,6 +1612,18 @@ def build_datasets(
                 "chosen": [{"role": "assistant", "content": spec["chosen"]}],
                 "rejected": [{"role": "assistant", "content": spec["rejected"]}],
             })
+
+    # Strip prose bold/italic Markdown asterisks from assistant/chosen targets so
+    # future SFT+DPO weights naturally produce clean un-bolded prose matching live serving.
+    for split in (sft_train, sft_dev):
+        for row in split:
+            for msg in row["messages"]:
+                if msg["role"] == "assistant":
+                    msg["content"] = strip_markdown_emphasis(msg["content"])
+    for split in (dpo_train, dpo_dev):
+        for row in split:
+            for msg in row["chosen"]:
+                msg["content"] = strip_markdown_emphasis(msg["content"])
 
     rng.shuffle(sft_train)
     rng.shuffle(dpo_train)
